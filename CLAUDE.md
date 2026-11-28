@@ -4483,3 +4483,19 @@ conectores da borda inferior da B550M).
 mateus-ryzen). Reavaliar a segunda maquina so com medicao de uso apos o upgrade (fila de GPU atrasando
 entrega, ou necessidade de redundancia), e com proposito definido (ex.: no de OCR/acervo em lote), nao por
 reaproveitamento de pecas. Os 4x8 GB DDR4 da Dell ficam de reserva ou venda.
+
+28/11/2026 15h06 - RODADA LOCAL CONCLUIDA (Ollama 0.40.19, titulares e candidatos na MESMA versao)
+Relatorio: /mnt/nvme_lexar/bench_locais_20261128/logs/RELATORIO.md (copia em D:\95 - TEMP). NENHUMA troca:
+  raciocinio/doc: gemma4:26b-a4b-it-qat 11/12, gpt-oss:20b 11/12 (95 tok/s, o mais rapido), qwen3:14b 11/12,
+    qwen3:30b-a3b 11/12. Empate geral; suites no teto.
+  embeddings DER-PR: qwen3-embedding:4b 50,0% @1 / 75,0% @5 contra embeddinggemma-2 39,3% / 57,1%. Titular com folga.
+  visao: mimo-v2.6:9b 5/5 = qwen2.5vl:7b 5/5 (teto).
+  codigo: inkling-2-mini 6/6 (unico a resolver gtfs_headway apos meia-noite), qwen2.5-coder:14b-fast 5/6,
+    devstral-small-2 4/6. Inkling a 9,3 tok/s e 44 s/tarefa (so roda com num_gpu manual, offload).
+  Os 7 candidatos baixados foram REMOVIDOS. Licencas conferidas (Apache 2.0; mimo MIT).
+DECISAO DO MATEUS: remedir inkling-2-mini com suite de codigo de 15 a 20 itens (com bordas de GTFS e fuso)
+DEPOIS da segunda RTX 5060 Ti, quando cabera inteiro na VRAM.
+ACHADO QUE AFETA PRODUCAO, causado pela atualizacao: no 0.40.19 o qwen3:30b-a3b ignora think:false e emite o
+raciocinio SEM a etiqueta <think> de abertura (so </think>). bin/llm.py limpar_raciocinio nao limpava isso;
+o papel conferencia (qwen3:30b-a3b) devolvia o raciocinio colado. Correcao testada (formatos 0.34, 0.40.19,
+vazio, None); APLICAR so depois que a continuacao da bateria NVIDIA terminar (ela usa o mesmo arquivo).
