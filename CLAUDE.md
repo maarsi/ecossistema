@@ -4587,3 +4587,10 @@ permissao na publicacao; a planilha substituiu.
   "problema de pesquisa", nao busca por termo (observacao dele). Rerank so reordena o que a busca
   trouxe; nao recupera o que a busca nao trouxe. Julgamento por titulo e meu, nao medido.
   Ruido de indice visto na sonda: trechos de OCR ilegivel ("Blank Blank", "l l ll l") disputam o topo.
+
+29/11/2026 16h - ACERVO DO MANUS: 3 conversas pessoais (dividas apos divorcio, planilha TJSP, evolucao da divida por
+instituicao) estavam soltas em "92 - MANUS/2026 - CITATIS _ ECOPLAN _ SUPEA". Movidas por decisao do Mateus para a pasta
+nova "92 - MANUS/DIVORCIO_DIVIDAS" (mesmo padrao das DIVORCIO_* ja excluidas da analise); copias e derivados na NVMe
+apagados. Licao: exclusao por nome de pasta nao basta, conversa pessoal pode estar dentro de pasta de projeto.
+CHAVES no acervo do Manus (3 Google e outras que a analise listar): ANTIGAS e JA ROTACIONADAS, informou o Mateus em
+29/11. Registrar no relatorio como "rotacionada", nao como pendencia.
