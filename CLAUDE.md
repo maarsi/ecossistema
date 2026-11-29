@@ -4735,3 +4735,6 @@ FERRAMENTA MCP (ESPELHO, nao producao): pesquisar_problema_acervo ganhou respond
 O QUE NAO ESTA MEDIDO, e o mais importante: se as respostas servem. A conferencia prova que a pagina
   citada existe e foi entregue, NAO que a afirmacao esta escrita nela. Proximo passo barato quando o
   julgamento voltar: sortear 20 das 171 citacoes e conferir fidelidade a mao.
+CORRECAO DE CONTAGEM (29/11 17h30, conferida no gabarito consolidado v2/logs/gabarito.json): a capa do
+  Cascetta (p. 4) foi julgada em 10 das 13 perguntas, "Nao serve" nas 10, e o titulo de parte "PART I
+  THEORY AND ESTIMATION..." em 8, "Nao serve" nas 8. O bloco das 16h15 dizia 9 e 7.

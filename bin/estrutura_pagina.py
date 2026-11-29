@@ -7,10 +7,11 @@ Por que este arquivo existe (medicao de 29/11/2026, rodada 2 do julgamento cego)
   errou a PAGINA. Nas palavras do Mateus depois de julgar 92 trechos as cegas: "a maioria das
   respostas foi a referencia bibliografica, sem que lidasse com a resposta". Lendo os 131 "Nao
   serve" das duas rodadas, o padrao e sempre o mesmo: capa de livro ("Ennio Cascetta
-  TRANSPORTATION SYSTEMS ANALYSIS Models and Applications Second Edition", que apareceu em 9
-  perguntas), titulo de parte ("## PART I ## THEORY AND ESTIMATION OF BEHAVIORAL TRAVEL DEMAND
-  MODELS", em 7), sumario com pontilhado, pagina de referencias bibliograficas, ficha
-  catalografica e tabela crua de numeros. Trecho curto e tematico tem cosseno alto com
+  TRANSPORTATION SYSTEMS ANALYSIS Models and Applications Second Edition", julgada em 10 das 13
+  perguntas e "Nao serve" nas 10), titulo de parte ("## PART I ## THEORY AND ESTIMATION OF
+  BEHAVIORAL TRAVEL DEMAND MODELS", em 8 e "Nao serve" nas 8; as contagens foram conferidas no
+  gabarito consolidado, o relatorio da tarde dizia 9 e 7), sumario com pontilhado, pagina de
+  referencias bibliograficas, ficha catalografica e tabela crua de numeros. Trecho curto e tematico tem cosseno alto com
   subconsulta tematica, e por isso sobe.
   O filtro de ruido de OCR que ja existe (pesquisa_problema.e_ruido) nao pega nada disso, porque
   este texto e perfeitamente legivel. Faltava um filtro de ESTRUTURA, que e o que esta aqui.
