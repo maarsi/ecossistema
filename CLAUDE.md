@@ -4570,3 +4570,20 @@ cada trecho fica so na Ubuntu: /mnt/nvme_lexar/bench_rerank_mateus_20261129/pool
 da limpeza de 2 caracteres de controle no itens_julgamento.json). Pergunta 13: rerank NAO aplicado (HTTP 422 do
 filtro de conteudo), os dois bracos iguais. A pagina web de julgamento com db foi barrada pelo controle de
 permissao na publicacao; a planilha substituiu.
+
+29/11/2026 15h - RESULTADO DO JULGAMENTO CEGO (13 perguntas do Mateus, 99 trechos, um juiz: Mateus)
+  notas: 14 Responde, 29 Ajuda em parte, 56 Nao serve
+                         local    rerank
+  nDCG@5 (ideal = pool)  0,378    0,537
+  uteis no top 5         24/65    33/65
+  1o trecho util          6/13     8/13
+  por pergunta: rerank melhor em 5, local em 3, empate em 5 -> NAO significativo (n=13, um juiz,
+  nDCG relativo ao pool, Q13 sem rerank por 422). Leitura: o rerank ajuda na ordem, nao muda o quadro.
+  O ACHADO QUE IMPORTA: em 9 de 13 nenhum trecho responde; em 4 (Q3, Q6, Q8, Q13) nada serve.
+  Sonda (sonda_reformulacao.log): reescrevendo a pergunta em termos tecnicos em ingles, Q3 traz Seo et
+  al. 2019 (diagrama fundamental por veiculo sonda) e Jenelius (tempo de viagem por dado de sonda);
+  Q8 traz Macias (metodos de area de captacao de pedestre); Q13 traz Cascetta e artigos de calibracao.
+  Ou seja: o acervo TEM o material; quem falha e a FORMULACAO da consulta. Pergunta de Mateus e
+  "problema de pesquisa", nao busca por termo (observacao dele). Rerank so reordena o que a busca
+  trouxe; nao recupera o que a busca nao trouxe. Julgamento por titulo e meu, nao medido.
+  Ruido de indice visto na sonda: trechos de OCR ilegivel ("Blank Blank", "l l ll l") disputam o topo.
