@@ -4516,3 +4516,12 @@ APLICADO 29/11 07h31: correcao de limpar_raciocinio em bin/llm.py (bad0f10); pap
 Achado de servidor: no 0.40.19, para qwen3:30b-a3b, pedir think:true separa o raciocinio em 'thinking' e deixa
 'response' limpo; think:false e ignorado.
 Item d_capacidade_transposta da suite auditoria errado por quase todos, inclusive o titular: pendente leitura do Mateus.
+29/11/2026 08h - CORRECOES APLICADAS (decisao do Mateus): llm.py chamar_nuvem repete 502/503/504 e queda de conexao
+(5, 15, 45 s; 4xx nao repete; testado com 504/503 simulados); bench/nv_api.py repete 504 e manda esperas para
+stderr; bench.py: falha de chamada na auditoria sai dos denominadores ("?" na linha) e doc com 2048 tokens.
+consulta_acervo.py --rerank-nuvem implementado (so colecoes ref40_*, lista de exclusao revisada pelo Mateus em
+22/11). ALERTA DE TRANSFERENCIA: na 1a consulta real ("valor do tempo de viagem em modelos logit de escolha
+modal") os 20 logits ficaram comprimidos (-2,29 a -2,44) e o rerank pos um exercicio de matriz OD em 1o lugar,
+pior que a ordem local. Amostra de um, mas e o risco que o relatorio apontou: o ganho medido no Anuario DER-PR
+(perguntas factuais num documento so) pode nao valer no acervo (muitos documentos, perguntas conceituais).
+NAO exposto na ferramenta MCP do Windows ate passar por teste com gabarito no proprio acervo.
