@@ -4555,3 +4555,11 @@ RESSALVA QUE ACOMPANHA ESTES NUMEROS: gabarito SINTETICO (perguntas escritas por
 trecho a ser encontrado), uma pergunta por trecho, 24 itens (1 pergunta = 4,17 pontos), 18 das 22 subareas,
 suite perto do teto. Os 75,0% de @1 da busca local pura sao altos demais para o uso diario. Remedicao
 sugerida antes de encerrar o assunto: 30 a 40 perguntas escritas pelo Mateus, sem o trecho a vista.
+29/11/2026 13h - RERANK DO ACERVO NO AR NO CLAUDE DESKTOP (decisao do Mateus, 3 condicoes)
+consultar_acervo_referencias ganhou rerank_nuvem (padrao False). Instalado com o app fechado por
+D:\95 - TEMP\trocar_rerank_acervo_20261129.bat (hash 9f1b6568... conferido; copia antes_20261129.py).
+Provado pelo esquema novo E por chamada real pela ponte ("capacidade de rotatoria a partir do fluxo
+conflitante"): com rerank, NCHRP 672 p. 77 e HCM2010 cap. 21 em 1o e 2o, amplitude 1,87, linha "APLICADO";
+sem rerank, DNIT p. 197 em 1o e um grafico do NCHRP 572 em 2o. Falha da nuvem aparece na resposta
+("NAO APLICADO", com o 422 do filtro de conteudo nomeado). Pendente: suite de 30-40 perguntas escritas pelo
+Mateus para medir o uso real (a de 29/11 tem gabarito sintetico).
