@@ -4933,3 +4933,17 @@ eram documentos NAO LIDOS. Conferencia de cobertura tem de conferir a CLASSE, na
 cair em classe que soa como lida. Decisao do Mateus: ler so o que o Manus PRODUZIU; literatura de terceiros e processo
 digitalizado ficam como `nao_lido=terceiros_decisao_mateus_20261129`. Conversao de terceiros interrompida por PID.
 Ritmo medido do Docling no lote do Manus: ~40 documentos/hora com a GPU disputada (1.500 faltantes = ~40 h).
+
+29/11/2026 19h40 - AS 13 RESPOSTAS COM CITACAO: MATEUS NAO JULGOU, ESCREVEU O GABARITO. "Nao havia o que julgar": em vez
+de notas, ele escreveu na coluna Comentario a resposta de especialista para cada pergunta (copia em
+/mnt/nvme_lexar/pesquisa_problema_20261129/v2/respostas_comentadas_mateus.xlsx). Exemplos: rotatoria com mais de 4
+alcas = tratar cada alca como intersecao com PARE; VFL por GPS = velocidade media no entrepico noturno (0h-4h);
+alocado > observado = conferir PRIMEIRO a operacao da rede (semaforos, sinalizacao, velocidades, atrasos) e so depois
+suspeitar da matriz; acesso a pe = mapear o entorno com carta topografica; rotas = link analysis / flow bundles, custo
+generalizado, viagens negativas; tarifa = CittaMobi, Moovit, sites de operador e governo.
+Conferencia por termo-chave (minha, grosseira) nas respostas geradas: o ponto central do Mateus aparece, no maximo em
+parte, em 4 de 13 (Q4 conector, Q8 barreira/passarela, Q11 producao/atracao, Q13 transferencia); falta em Q1, Q2, Q3,
+Q5 (a resposta comeca pela expansao de contagem, nao pela rede), Q6, Q7, Q9, Q10, Q12.
+LEITURA: o que resolve o problema dele e saber de PRATICA de consultoria, que nao esta escrito no acervo; a resposta
+gerada sabe procedimento de manual. 171 citacoes corretas nao fazem resposta util. Gabarito de especialista existe
+agora para medir a proxima versao.
