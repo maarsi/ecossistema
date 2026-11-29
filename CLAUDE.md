@@ -4648,3 +4648,20 @@ com o aviso dizendo so que houve erro). Bisseccao com teste proprio em
 nuvem (troca nv_api.rerank por funcao de mentira), todos passando. Isolar 1 trecho num lote de 20
 custa 11 chamadas; 3 num lote de 40 custam 31. sha256 final do script:
 6b9a2687315a37c00696d44c540fc8b64fd83fc98b62fe885b6003b122914e89
+
+29/11/2026 16h15 - RODADA 2 DO JULGAMENTO CEGO (92 de 93 notas do Mateus; medir.py, ganho exponencial)
+  braco   nDCG@5   uteis/top5   1o util   alguma Responde
+  L        0,346      24/65       6/13         4/13      (busca direta)
+  R        0,441      33/65       8/13         4/13      (direta + reordenador)
+  N        0,453      29/65       7/13         3/13      (decomposicao + limpeza + reordenador)
+  NL       0,069       5/65       1/13         1/13      (decomposicao + limpeza, ordem local)
+  CORRIGINDO A MINHA HIPOTESE DAS 16h08: eu disse que o reordenador "desfazia" o ganho da decomposicao por
+  punir trecho em ingles. A medicao mostra o contrario: o que a decomposicao trouxe em ordem local era quase
+  todo inutil (5 de 65), e o reordenador salvou o braco N. A contagem de "material novo em ingles" nao era
+  ganho; era ruido novo. Licao: contar material inedito nao mede qualidade, so o julgamento mede.
+  DIAGNOSTICO (amostra lida + comentario do Mateus: "a maioria foi a referencia bibliografica, sem lidar com
+  a resposta"): os trechos que a subconsulta acha sao ESTRUTURA do documento, nao conteudo: titulo de parte
+  ("PART I THEORY AND ESTIMATION..."), capa, sumario com pontilhado, lista de referencias, tabela crua de
+  numeros. Trecho curto e tematico tem cosseno alto com subconsulta tematica. A subconsulta acerta o
+  DOCUMENTO e erra a PAGINA. O filtro de ruido de OCR nao pega isso porque o texto e legivel.
+  Agora ha 191 trechos julgados (99 + 92): servem de gabarito para medir qualquer filtro estrutural.
