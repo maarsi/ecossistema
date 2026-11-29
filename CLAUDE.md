@@ -4665,3 +4665,10 @@ custa 11 chamadas; 3 num lote de 40 custam 31. sha256 final do script:
   numeros. Trecho curto e tematico tem cosseno alto com subconsulta tematica. A subconsulta acerta o
   DOCUMENTO e erra a PAGINA. O filtro de ruido de OCR nao pega isso porque o texto e legivel.
   Agora ha 191 trechos julgados (99 + 92): servem de gabarito para medir qualquer filtro estrutural.
+
+29/11/2026 17h - O AGENTE SE MATOU COM pgrep -f. A sessao claude -p da analise do Manus morreu as 16:28 sem RELATORIO:
+ela rodou `pgrep -f descrever` + SIGKILL para limpar processos de descricao de imagem, e a PROPRIA linha de comando do
+agente (claude -p "<especificacao inteira>") contem a palavra "descrever". REGRA: nunca pgrep -f/pkill -f com palavra
+generica, sobretudo com claude -p no ar (o prompt inteiro esta no argv); gravar o PID ao lancar e matar so por ele,
+conferido com ps -o pid,args. Corolario: prompt de agente por argumento expoe o texto no ps; preferir prompt curto que
+aponta para arquivo. Retomado com --resume da mesma sessao e CONTINUACAO.md (prompt curto).
