@@ -4563,3 +4563,10 @@ conflitante"): com rerank, NCHRP 672 p. 77 e HCM2010 cap. 21 em 1o e 2o, amplitu
 sem rerank, DNIT p. 197 em 1o e um grafico do NCHRP 572 em 2o. Falha da nuvem aparece na resposta
 ("NAO APLICADO", com o 422 do filtro de conteudo nomeado). Pendente: suite de 30-40 perguntas escritas pelo
 Mateus para medir o uso real (a de 29/11 tem gabarito sintetico).
+29/11/2026 13h45 - TESTE DO RERANK COM AS PERGUNTAS DO MATEUS (13 primeiras): pooling cego, padrao quando nao ha
+gabarito. Top-5 da busca local e top-5 do rerank unidos e embaralhados: 99 trechos. Planilha para o Mateus julgar
+(Responde / Ajuda em parte / Nao serve): D:\95 - TEMP\julgamento_acervo_20261129.xlsx. O mapa de qual busca trouxe
+cada trecho fica so na Ubuntu: /mnt/nvme_lexar/bench_rerank_mateus_20261129/pool.json (sha256 fd631dff... antes
+da limpeza de 2 caracteres de controle no itens_julgamento.json). Pergunta 13: rerank NAO aplicado (HTTP 422 do
+filtro de conteudo), os dois bracos iguais. A pagina web de julgamento com db foi barrada pelo controle de
+permissao na publicacao; a planilha substituiu.
