@@ -109,7 +109,12 @@ def montar_prompt(instrucao, conteudo):
 
 
 def limpar_raciocinio(txt):
-    return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+    # 29/11/2026: no Ollama 0.40.19 o qwen3:30b-a3b ignora think:false e emite o raciocinio SEM a
+    # etiqueta <think> de abertura (so </think>). O regex antigo nao limpava nada nesse formato.
+    t = re.sub(r"<think>.*?</think>", "", txt or "", flags=re.S).strip()
+    if "</think>" in t:
+        t = t[t.rindex("</think>") + len("</think>"):].strip()
+    return t
 
 
 IMAGENS = []  # caminhos de imagem para papeis de visao (preenchido por --imagem)
