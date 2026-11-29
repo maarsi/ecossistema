@@ -1,0 +1,139 @@
+{
+ "adendo": "recuperacao_anuario_derpr_ADENDO_13",
+ "assunto": "bracos J (nemotron-3.5-rerank-8b de nuvem sobre o vencedor) e K (nemotron-3.5-parse de nuvem como extrator)",
+ "executado_em": "2026-11-28T12:43 a 13:15-03:00",
+ "suite_original": "recuperacao_anuario_derpr.json",
+ "sha256_original": "dde54454c84ddd7eadeb5b98d42657be4c901b67b6138d9b5419478adfe6c9e7",
+ "sha256_adendo_07": "dea260ad33e69ff215efa29e6259e2d3b9b93bc2fd0d4dfec43fd87ea192379a",
+ "sha256_adendo_12": "39202bbb54e089164eca503d7b0a9ea7a72fd55beabc69470835c1bf659b57bc",
+ "corpus_sha256": "c19be5398997a7ae18117ac9cdd48ee866757a293652e5f4b26f7e689368649c",
+ "gabarito": "ADENDO_04, leitura humana de Mateus, 28 perguntas pontuaveis (ausentes D09 e N20)",
+ "pre_registro": "/mnt/nvme_lexar/bench_nvidia_20261128/logs/PRE_REGISTRO.md, gravado em 28/11/2026 ANTES de qualquer medicao, com os dois criterios de vitoria declarados",
+ "adendos_anteriores_intocados": true,
+
+ "prova_do_instrumento": {
+  "o_que_foi_exigido_antes_de_qualquer_numero_novo": "o pontuador desta rodada (derpr/bat_pontuar_20261128.py) tem de reproduzir exatamente acerto@1, acerto@5 e posicao media dos SEIS bracos publicados no ADENDO_07",
+  "resultado": "reproduziu os 6 exatamente (A, B, C, D, E, G). Se nao tivesse reproduzido, o script encerra e a rodada e invalida.",
+  "autoteste": "bench/bench.py --autoteste APROVADO antes da rodada; 4 assercoes proprias do pontuador tambem passaram"
+ },
+
+ "A1_validade_dos_endpoints": {
+  "metodo": "leitura do cartao publico em build.nvidia.com e UMA chamada minima antes do lote",
+  "nemotron-3.5-rerank-8b": {
+   "achado_sobre_o_catalogo": "o id NAO aparece em GET https://integrate.api.nvidia.com/v1/models (30 ids em 28/11/2026, identicos ao catalogo do dia). Ele nao e um modelo de chat: vive na familia de RECUPERACAO, em outro host.",
+   "cartao": "https://build.nvidia.com/nvidia/nemotron-3_5-rerank-8b (com SUBLINHADO no 3_5; a grafia com ponto, nemotron-3.5-rerank-8b, devolve HTTP 404 e por um momento parecia modelo inexistente)",
+   "endpoint": "POST https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking",
+   "formato": "JSON com model, query {text}, passages [{text}]; resposta com rankings [{index, logit}], logit maior significa mais relevante",
+   "contexto": "32.768 tokens",
+   "licenca": "OpenMDW License Agreement 1.1 (componente Ministral-3-8B sob Apache 2.0)",
+   "chamada_minima": "HTTP 200 em 5,31 s; colocou em 1o lugar a passagem relevante entre 3",
+   "veredito": "BRACO LIBERADO"
+  },
+  "nemotron-3.5-parse": {
+   "achado_sobre_o_catalogo": "tambem ausente de /v1/models, pelo mesmo motivo: endpoint de recuperacao, nao de chat",
+   "endpoint": "POST https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse",
+   "formato": "multipart/form-data com document (imagem PNG ou JPEG) e options (JSON com decoding.max_output_tokens); resposta com content, finish_reason e usage",
+   "licenca": "OpenMDW 1.1, tokenizer CC-BY-4.0, cartao declara 'ready for commercial or non-commercial use' (a mesma apurada no ADENDO_05 para os pesos locais)",
+   "chamada_minima": "HTTP 200 em 1,66 s na pagina 10; acentuacao portuguesa preservada na inspecao da saida",
+   "veredito": "BRACO LIBERADO"
+  }
+ },
+
+ "controle_do_instrumento_de_reordenacao": {
+  "determinismo": "a MESMA chamada repetida devolve logit diferente na 5a casa decimal (-2,91412 contra -2,913619). O reordenador NAO e bit-deterministico.",
+  "independencia_do_lote": "o logit de um par (consulta, passagem) nao depende das outras passagens do lote: um lote de 2 reproduziu exatamente os 2 primeiros logits de um lote de 4. Logo o modelo pontua par a par.",
+  "por_que_isso_importa": "a amplitude de logit observada entre passagens de uma mesma pergunta foi de 0,33 a 1,10, tres ordens de grandeza acima do ruido de 5e-4. O ruido nao explica nenhuma troca de posicao observada.",
+  "sem_corte_de_passagem": "o pior caso do top-20 do braco B soma 35.673 caracteres (~14,3 mil tokens estimados), contra 32.768 de contexto. Nenhuma passagem foi truncada: cortar texto mudaria duas coisas ao mesmo tempo.",
+  "latencia_de_0_47_s_registrada": "uma chamada quente de controle levou 0,47 s, abaixo do limiar de 0,5 s que a regra 5 trata como sinal de chamada que nao saiu da maquina. Era resposta real (usage de 1.398 tokens, logits coerentes). O que a regra veda e a latencia MAXIMA baixa, e a maxima do lote foi 5,71 s."
+ },
+
+ "bracos_desta_rodada": {
+  "J": {
+   "cadeia": "ranking do braco B (Docling com OCR -> qwen3-embedding:4b) com o top-20 reordenado por nvidia/nemotron-3.5-rerank-8b na nuvem; paginas de 21 a 58 na ordem original de B",
+   "controle": "a passagem entregue ao reordenador e o MESMO texto por pagina que B indexou, e a passada N de J reordena a passada N de B. A unica variavel contra B e a reordenacao.",
+   "chamadas": "90 (30 perguntas x 3 passadas), 90 HTTP 200, zero falha",
+   "latencia_por_chamada_s": {"mediana_por_passada": [3.72, 3.2, 3.24], "maxima": 5.71},
+   "trocou_o_primeiro_colocado_de_B": "16 das 30 perguntas, nas 3 passadas"
+  },
+  "K": {
+   "cadeia": "nvidia/nemotron-3.5-parse na nuvem sobre as MESMAS 58 imagens de pagina de derpr/paginas/ (renderizadas em 12/11, nao refeitas) -> qwen3-embedding:4b, o mesmo embedder de A, B e G",
+   "controle": "mesmo embedder, mesmo esquema, mesmo pontuador: a unica variavel contra B e o extrator. Contra G a unica variavel e onde o modelo roda.",
+   "chamadas": "174 (58 paginas x 3 passadas), 174 HTTP 200, zero falha, zero pagina vazia, zero pagina truncada (finish_reason 'stop' em todas)",
+   "tempo_por_pagina_s": {"mediana_por_passada": [1.65, 1.67, 1.68], "maxima": 2.52, "media": 1.67},
+   "tempo_por_passada_s": {"extracao_das_58_paginas": [116.2, 115.9, 116.6], "indexacao": [17, 14, 14]},
+   "diferenca_de_forma_declarada": "a saida local de G guarda os tokens de tarefa no inicio e o </s> final (decodificada com skip_special_tokens=False); o endpoint devolve content sem esse envelope. E prefixo constante nas 58 paginas."
+  }
+ },
+
+ "resultado": {
+  "B": {"nome": "Docling com OCR (vencedor do ADENDO_07)", "acerto1": 50.0, "acerto5": 75.0, "dp_acerto1": 0.0, "dp_acerto5": 0.0, "pos_mediana": 1.5, "pos_media": 6.5},
+  "D": {"nome": "nemotron embed-vl denso (base do braco E)", "acerto1": 32.1, "acerto5": 71.4, "dp_acerto1": 0.0, "dp_acerto5": 0.0, "pos_media": 7.25},
+  "E": {"nome": "D + reordenador VL local (top-10)", "acerto1": 17.9, "acerto5": 71.4, "dp_acerto1": 0.0, "dp_acerto5": 0.0, "pos_media": 7.43},
+  "G": {"nome": "Nemotron-3.5-Parse, pesos locais", "acerto1": 35.7, "acerto5": 66.7, "dp_acerto1": 0.0, "dp_acerto5": 2.1, "acerto5_por_passada": [67.9, 67.9, 64.3], "pos_media": 8.5},
+  "J": {"nome": "B + nemotron-3.5-rerank-8b da nuvem, top-20", "acerto1": 57.1, "acerto5": 85.7, "dp_acerto1": 0.0, "dp_acerto5": 0.0, "acerto1_por_passada": [57.1, 57.1, 57.1], "acerto5_por_passada": [85.7, 85.7, 85.7], "pos_mediana": 1.0, "pos_media": 5.61},
+  "K": {"nome": "nemotron-3.5-parse da nuvem como extrator", "acerto1": 46.4, "acerto5": 76.2, "dp_acerto1": 0.0, "dp_acerto5": 2.1, "acerto1_por_passada": [46.4, 46.4, 46.4], "acerto5_por_passada": [78.6, 75.0, 75.0], "pos_mediana": 2.0, "pos_media": 5.68}
+ },
+ "empate_tecnico_pontos": 3.57,
+
+ "veredito_J": {
+  "criterio_declarado_antes": "J supera B no acerto@5 E nao perde para B no acerto@1, media de 3 passadas; diferenca de 1 pergunta (3,6 pontos) e empate tecnico e empate NAO e vitoria. E o mesmo criterio do ADENDO_08, de proposito.",
+  "delta_acerto5": 10.7,
+  "delta_acerto1": 7.1,
+  "veredito": "ATENDIDO",
+  "em_perguntas": "acerto@5 de 21 para 24 de 28; acerto@1 de 14 para 16 de 28. Os dois deltas estao acima do empate tecnico (3 e 2 perguntas).",
+  "e_o_primeiro_braco_a_atender": "nenhum braco anterior desta suite superou B nas duas metricas ao mesmo tempo. A fusao RRF do ADENDO_09 ganhou 8,3 no @5 e perdeu 7,1 no @1; o reordenador VL do braco E manteve o @5 e cortou o @1 pela metade."
+ },
+ "veredito_K": {
+  "criterio_declarado_antes": "K supera B no acerto@5 por mais que o empate tecnico (mais de 3,6 pontos)",
+  "delta_acerto5_contra_B": 1.2,
+  "delta_acerto1_contra_B": -3.6,
+  "veredito": "NAO ATENDIDO: empate tecnico com B nas duas metricas",
+  "contra_G_que_e_o_MESMO_modelo_com_pesos_locais": {"delta_acerto1": 10.7, "delta_acerto5": 9.5}
+ },
+
+ "achado_1_o_reordenador_de_TEXTO_faz_o_contrario_do_reordenador_VL": {
+  "fato": "o braco E (reordenador VL sobre imagem de pagina, base D) manteve o acerto@5 e cortou o acerto@1 de 32,1 para 17,9. O braco J (reordenador de texto sobre o texto do OCR, base B) subiu as duas: @1 de 50,0 para 57,1 e @5 de 75,0 para 85,7.",
+  "o_que_NAO_se_pode_concluir": "que o rerank-8b e melhor que o rerank-vl. A comparacao E contra J NAO e controlada: as bases sao diferentes (D contra B), a modalidade da passagem e diferente (imagem contra texto) e o k e diferente (10 contra 20). O que esta controlado e o efeito de CADA reordenador sobre a SUA propria base.",
+  "o_que_se_pode_concluir": "neste corpus, reordenar o texto do OCR com o rerank-8b melhora a recuperacao; reordenar a imagem de pagina com o rerank-vl piora o topo. A advertencia do ADENDO_07 contra reordenador em acervo de tabela e grafico vale para o VL medido lá, e NAO se transfere automaticamente para este."
+ },
+ "achado_2_quanto_do_teto_J_capturou": {
+  "teto": "a pagina certa estava no top-20 de B em 25 das 28 perguntas, nas 3 passadas. Logo o acerto@5 maximo alcancavel por qualquer reordenacao do top-20 de B e 89,3%.",
+  "alcancado": "J chegou a 85,7% (24 de 28), ou seja, capturou 24 das 25 paginas disponiveis.",
+  "consequencia": "o ganho de J nao e extrapolavel: ele consumiu quase todo o espaco que a recuperacao de base deixava. Melhorar mais exige melhorar o RECUPERADOR, nao o reordenador."
+ },
+ "achado_3_decomposicao_de_J_contra_B_passada_1": {
+  "melhorou_em": 9,
+  "piorou_em": 4,
+  "entrou_no_top_5": ["D05", "N03", "N12", "N16"],
+  "saiu_do_top_5": ["D04"],
+  "virou_primeiro_colocado": ["D05", "D10", "N10", "N14", "N19"],
+  "perdeu_o_primeiro_lugar": ["D01", "N04", "N13"],
+  "leitura": "o ganho e liquido, nao uniforme: o reordenador tambem estraga. Afundou D04 da posicao 5 para 11 e tirou 3 perguntas do primeiro lugar. O saldo e positivo em 5 perguntas no @1 e 3 no @5."
+ },
+ "achado_4_a_nuvem_do_parse_contra_os_pesos_locais": {
+  "pergunta": "o endpoint entrega o que os pesos locais entregam?",
+  "texto": "quase o mesmo: similaridade de caractere mediana 0,9986 por pagina (min 0,5886, max 1,0; 9 paginas identicas), 85.574 caracteres contra 86.156. A extracao da nuvem e DETERMINISTICA: as 3 passadas saem iguais, como as do G local.",
+  "metrica": "e ainda assim K marca 46,4/76,2 contra 35,7/66,7 de G, diferenca de 3 perguntas no @1.",
+  "por_que_suspeitar_do_INSTRUMENTO_antes_da_causa": "o piso de ruido destes dois bracos e ALTO. Com o texto fixo, a posicao da pagina certa varia entre passadas em ate 7 posicoes em G e 6 em K (12 de 28 perguntas em G e 10 em K mudam de posicao), enquanto em B e em J a variacao e ZERO em 28 de 28. O embedder qwen3-embedding:4b servido pelo Ollama nao e deterministico (ADENDO_07), e o texto do parse, longo e cheio de marcacao de caixa, produz escores mais empacotados, onde ruido pequeno troca posicao.",
+  "medida_da_diferenca_entre_os_bracos": "a diferenca de posicao entre G e K na mesma passada tem mediana 1 e maxima 19, com 9 de 28 perguntas identicas. A mediana esta DENTRO do piso de ruido; a cauda, nao.",
+  "conclusao_honesta": "a diferenca de 3 perguntas entre K e G e do tamanho em que o ruido do buscador ainda e candidato a explicacao. Este adendo NAO afirma que a nuvem le melhor que os pesos locais. Afirma que as duas saidas sao quase o mesmo texto e que a diferenca de metrica esta na faixa em que esta suite nao distingue.",
+  "diferenca_de_conteudo_que_NAO_e_ruido": "na pagina 44 (similaridade 0,5886, a menor de todas) o G local serializa o grafico com painel e serie ('panel: p1 ; horizontal_bar ; mulheres', 'bind: mulheres ; p1 ; x') e a nuvem devolve o bind sem o painel ('bind: mulheres ;  ; x'). Nas paginas 34, 43 e 46 a nuvem devolve de 124 a 272 caracteres MENOS. Em grafico, portanto, ha perda real do lado da nuvem, e ela nao aparece nas metricas desta suite porque nenhuma dessas 4 paginas e pagina de gabarito.",
+  "pagina_1_explicada": "a similaridade de 0,739 da pagina 1 nao e perda de conteudo: e arredondamento de coordenada de caixa (0,7588 contra 0,7598) em uma pagina de capa com pouco texto, onde cada caractere pesa muito na razao."
+ },
+
+ "limitacoes_a_declarar_em_qualquer_uso_deste_resultado": [
+  "um unico documento, de um unico tipo (anuario estatistico), 58 paginas, 28 perguntas pontuaveis. Diferenca de 1 pergunta vale 3,6 pontos percentuais: diferenca menor que isso e empate tecnico.",
+  "o ganho de J foi medido sobre o top-20 do braco B neste corpus, onde a pagina certa ja estava no top-20 em 25 de 28 perguntas. Em acervo onde a recuperacao de base e pior, nao ha o que reordenar, e o ganho nao se transfere.",
+  "J depende de NUVEM. Toda consulta manda o texto das 20 paginas candidatas para fora da workstation. Serve para acervo PUBLICO. Para o acervo de referencias, que e publico, cabe; para documento de cliente, NAO cabe, e nesse caso o braco J simplesmente nao existe como opcao.",
+  "custo de latencia de J: 3,2 a 3,7 s de mediana por consulta, somados aos 6,3 s da consulta do braco B. O reordenador local da familia VL (braco E) custou 126,7 s de consulta no ADENDO_07; o rerank-8b de nuvem e muito mais rapido, mas a comparacao de tempo nao e justa (um roda em GPU disputada, o outro em servidor dedicado).",
+  "K nao foi medido quanto a diacritico pelo pre-voo do ADENDO_02. O pre-voo aprovou os PESOS (braco G, 100% de tipos preservados); a saida da nuvem e quase identica a eles, o que e evidencia indireta, nao o mesmo teste.",
+  "o reordenador de nuvem foi medido sobre o texto do Docling com OCR. Nao foi medido sobre o texto da cadeia de producao do acervo (braco I, OCRmyPDF -> PyMuPDF), que e outra cadeia e marca 32,1/67,9.",
+  "nenhum numero deste adendo altera config/papeis.json. A decisao e de Mateus."
+ ],
+
+ "recomendacao_ao_coordenador": {
+  "o_que_o_resultado_sustenta": "testar o nemotron-3.5-rerank-8b como reordenador do indice do acervo PUBLICO de referencias, em um SEGUNDO tipo de documento antes de qualquer adocao. E o primeiro braco desta suite a superar o Docling com OCR nas duas metricas ao mesmo tempo, com desvio zero nas 3 passadas.",
+  "o_que_o_resultado_NAO_sustenta": "trocar o extrator Docling com OCR pelo parse de nuvem (empate tecnico, e com perda de estrutura de grafico em 4 paginas); afirmar que a nuvem do parse le melhor que os pesos locais do mesmo modelo (diferenca dentro da faixa de ruido do buscador); usar o reordenador de nuvem em documento de cliente (sai dado da workstation); generalizar qualquer destes numeros para outro tipo de documento.",
+  "decisao": "e do Mateus, com estes numeros na mao. Este adendo nao altera papeis.json."
+ }
+}
