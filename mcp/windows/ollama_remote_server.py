@@ -177,6 +177,50 @@ async def consultar_acervo_referencias(pergunta: str, subarea: str = "", k: int 
 
 
 @mcp.tool()
+async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = "",
+                                    sem_rerank: bool = False, background: bool = False) -> str:
+    """PROBLEMA DE PESQUISA no acervo 40 - REFERENCIAS: para a pergunta que a busca por termo NAO
+    resolve ("qual e o metodo mais adequado para...", "como garantir que...", "como validar...").
+
+    Diferenca em relacao a consultar_acervo_referencias: aquela embute a SUA frase e procura
+    trechos parecidos com ela. Esta primeiro DECOMPOE a pergunta em 4 a 6 subconsultas no
+    vocabulario do metodo (nome de manual, de norma, termo de literatura), cada uma em portugues
+    E em ingles, busca todas, limpa o ruido de OCR, reordena pela pergunta original com o
+    reordenador da NVIDIA e ainda diz se o conjunto COBRE a pergunta ou que lacunas restam.
+
+    Por que existe (medicao de 29/11/2026): Mateus julgou as cegas 99 trechos de 13 perguntas
+    dele. Em 9 das 13 nenhum trecho respondia, e em 4 nada servia. A sonda mostrou que o acervo
+    TEM o material (Seo et al. 2019 para velocidade de fluxo livre por dado de sonda, Macias para
+    area de captacao de pedestre, Cascetta para alocacao de transporte publico): quem falhava era
+    a FORMULACAO da consulta, nao o acervo. Tres quartos do acervo estao em ingles.
+
+    - k: trechos na resposta (padrao 8).
+    - subarea: vazio busca nas 22 colecoes; ou chaves separadas por virgula.
+    - sem_rerank=True: fica na ordem local de similaridade, sem mandar os trechos para a NVIDIA.
+    - background=True: devolve job_id na hora e o resultado se acompanha com consultar_job_ubuntu.
+      Use quando a GPU da workstation estiver ocupada com lote.
+
+    ENVIA PARA FORA DA WORKSTATION o texto da pergunta, as subconsultas e os trechos candidatos
+    (papel de nuvem deepseek-flash e reordenador da NVIDIA). So existe para este acervo publico:
+    nunca usar com pergunta que contenha dado de cliente.
+    Tempo medido em 29/11/2026: 60 a 90 s por pergunta, com a GPU compartilhada com outro lote.
+    Ubuntu: ~/ecossistema/bin/pesquisa_problema.py."""
+    args = [pergunta, "-k", int(k)]
+    if subarea:
+        args += ["--subarea", subarea]
+    if sem_rerank:
+        args.append("--sem-rerank")
+    cmd = f"{ECOSSISTEMA}/bin/pesquisa_problema.py " + " ".join(shlex.quote(str(x)) for x in args)
+    loop = asyncio.get_running_loop()
+    # Pelo MECANISMO DE JOBS (e nao por comando direto) porque o fluxo tem duas chamadas de nuvem
+    # e uma busca em 22 colecoes: passa dos 45 s com folga. Em primeiro plano o teto e o
+    # SSH_TIMEOUT_S (170 s, abaixo dos 240 s do Claude Desktop) e, se estourar, a propria resposta
+    # ensina a repetir com background=True.
+    return await loop.run_in_executor(_POOL, _executar_job, cmd, "transporte", "bash",
+                                      "pesquisa_problema", "", background, SSH_TIMEOUT_S)
+
+
+@mcp.tool()
 async def consultar_modelo_local(modelo: str, prompt: str, num_ctx: int = 16384) -> str:
     """[LEGADO] Consulta direta a um modelo local pelo nome. Preferir consultar_papel.
     Agora passa pelo gateway llm.py com num_ctx fixo e RECUSA se o prompt nao couber.

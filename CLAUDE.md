@@ -4594,3 +4594,50 @@ nova "92 - MANUS/DIVORCIO_DIVIDAS" (mesmo padrao das DIVORCIO_* ja excluidas da 
 apagados. Licao: exclusao por nome de pasta nao basta, conversa pessoal pode estar dentro de pasta de projeto.
 CHAVES no acervo do Manus (3 Google e outras que a analise listar): ANTIGAS e JA ROTACIONADAS, informou o Mateus em
 29/11. Registrar no relatorio como "rotacionada", nao como pendencia.
+
+29/11/2026 16h - PESQUISA POR PROBLEMA NO ACERVO (responde ao achado do julgamento cego das 15h)
+Relatorio: /mnt/nvme_lexar/pesquisa_problema_20261129/logs/RELATORIO.md (copia em D:\95 - TEMP).
+CONSTRUIDO: bin/pesquisa_problema.py (novo; nao alterou consulta_acervo.py, llm.py nem nv_api.py).
+Fluxo: decompor a pergunta em 4 a 6 subconsultas nas DUAS linguas pelo papel raciocinio-nuvem
+(deepseek-flash) com o vocabulario do metodo; buscar as 9 a 13 consultas nas 22 colecoes ref40_*
+(tabelas abertas uma vez, embedder em uma chamada); limpar ruido de OCR; reordenar ate 40
+candidatos pela pergunta ORIGINAL; julgar suficiencia (cobre | cobre_em_parte | nao_cobre com as
+lacunas), que e INFORMACAO e nao filtro. Ferramenta MCP pesquisar_problema_acervo acrescentada ao
+ESPELHO mcp/windows/ollama_remote_server.py (sha256 b849d19f...); .bat de troca e a copia do .py
+em D:\95 - TEMP. NAO INSTALADO em C:\TransportMCP: decisao do Mateus.
+422 RESOLVIDO: a bisseccao isola o trecho que o filtro de conteudo da NVIDIA recusa e exclui so
+ele. Nas 13 perguntas, 6 trechos isolados e rerank APLICADO em 13 de 13; na rodada 1 a q13 perdia
+o rerank inteiro por um trecho so. O mesmo trecho (p. 1 de um artigo de matriz OD por APC) foi
+recusado em 4 perguntas: o filtro e deterministico quanto ao conteudo.
+RUIDO: criterio calibrado por MEDICAO em 236 candidatos reais (logs/calibrar_ruido.py), 4 regras
+sobre o trecho reusando a definicao de palavra plausivel de indice.legibilidade. Taxa 9,75% na
+calibracao e 20,6% nos 875 candidatos das 13 perguntas. O corte de palavras reais comecou em 0,35
+e BAIXOU para 0,15 porque 0,35 derrubava a p. 35 do HCM 2000 em portugues e a p. 40 do cap. 19 do
+HCM 2010: na faixa de 0,15 a 0,35 da amostra nao havia um unico trecho podre. Separador de tabela
+nao conta como token de 1 caractere. Fraqueza conhecida: tabela numerica com 3 a 5 rotulos passa.
+TEMPO: 13 perguntas em 772 s, mediana 47,3 s (minimo 35,0, maximo 115,9; as lentas sao as de
+bisseccao, 15 e 23 chamadas com 2 s de intervalo). GPU compartilhada com a analise do Manus, nao
+descontado. Suficiencia: 13 de 13 "cobre_em_parte", resultado SEM contraste (nao testado em caso
+que claramente cobre nem em caso que claramente nao cobre).
+O NUMERO QUE JUSTIFICA O TRABALHO, e ainda sem nota do Mateus: trechos em INGLES no top 5 (65
+posicoes) passaram de 2 (busca local) e 3 (com rerank) para 15 no fluxo completo e 50 no fluxo sem
+rerank, num acervo 75% em ingles. Posicoes que o Mateus JA havia julgado na rodada 1: 65 e 65
+contra 33 e 3.
+ALERTA NOVO, E O MAIS IMPORTANTE DAQUI: o reordenador aplicado contra a pergunta ORIGINAL em
+portugues DESFAZ boa parte do ganho da decomposicao. Na q13 as 5 primeiras da ordem local eram
+Cascetta e artigos de escolha de rota em ingles, e depois do rerank as 5 passaram a ser manuais em
+portugues, todas vindas da pergunta original, com amplitude 0,83 (a faixa de compressao). Na q3,
+Seo et al. (2o) e Jenelius (5o) sairam do top 5. Hipotese NAO medida: o cross-encoder pontua o par
+(consulta, passagem) e penaliza passagem em ingles com consulta em portugues. Por isso os dois
+bracos (N com rerank e NL sem) entraram na MESMA planilha de julgamento cego.
+MEDICAO PENDENTE DO MATEUS: D:\95 - TEMP\julgamento_acervo_rodada2_20261129.xlsx, 93 trechos
+ineditos (os 36 repetidos herdam a nota da rodada 1), embaralhados com semente fixa, sem indicar
+origem, lista de opcoes na aba oculta Opcoes. Quando voltar: logs/medir.py calcula nDCG@5 (ideal =
+pool unido das duas rodadas), uteis no top 5, 1o util, alguma Responde e vitorias por pergunta
+para L, R, N e NL. medir.py --conferir REPRODUZ os numeros publicados da rodada 1 (0,378 e 0,537),
+e foi assim que se descobriu que a rodada 1 usou ganho exponencial (3/1/0) e nao linear (2/1/0).
+RESSALVA QUE ACOMPANHA QUALQUER NUMERO DESTE FLUXO: a decomposicao NAO e deterministica. Duas
+execucoes das mesmas 13 perguntas, mesma temperatura 0,2, repetiram so as 13 perguntas originais
+das 157 consultas, nenhuma das 144 subconsultas, e o top 5 coincidiu em 30 de 65 posicoes. A busca
+local e o rerank sao deterministicos; este fluxo nao e. Medicao dele e medicao de UMA amostra.
+O script ganhou --temperatura para quem precisar repetir uma medicao com 0.
