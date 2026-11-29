@@ -1335,6 +1335,39 @@ Ocultar premissas do auditor (ele PRECISA ve-las), faixa fixa no prompt, laco au
 correcao com reenvio ate aprovar, e aprovacao por nota de confianca. Correcao automatica, se um dia
 existir, so para defeito de CODIGO com caso concreto reproduzido.
 
+#### COLISAO DE INDICE ENTRE DOIS AGENTES NO MESMO REPOSITORIO (29/11/2026, 18h05)
+
+Erro meu de processo, e ele revela um furo na regra 3 das proibicoes duras. A regra diz: nunca
+`git commit -a`, `git add` por arquivo e `git status --short` antes, porque a pasta e compartilhada
+por agentes. Eu cumpri as tres coisas e perdi o commit do mesmo jeito.
+
+O QUE ACONTECEU. Dei `git add` nos meus cinco arquivos e nos resultados da bateria. Entre o meu
+`git add` e o meu `git commit`, a outra tarefa do Claude Code, que rodava em paralelo no mesmo
+repositorio, deu o commit dela. O INDICE do git e UNICO por repositorio: o commit dela levou os
+MEUS arquivos staged junto, sob a mensagem dela. Resultado: o commit 3f14935 tem o conteudo das
+duas tarefas e a mensagem de uma so, e o meu `git commit` seguinte respondeu "nothing added to
+commit". Conferido depois: meus quatro arquivos estao byte a byte dentro de 3f14935, e o bloco
+desta secao tambem, entao nada se perdeu; o que se perdeu foi a mensagem, e com ela a explicacao
+de metade do commit.
+
+POR QUE A REGRA 3 NAO PROTEGE DISSO. Ela protege contra levar arquivo de outro agente por
+descuido do SEU comando (`commit -a`). Ela nao protege contra o commit do OUTRO agente levar os
+seus arquivos, porque `git add` seguido de `git commit` nao e atomico: sao dois comandos com uma
+janela entre eles, e a janela e exatamente onde o outro agente comita.
+
+REGRA NOVA, e ela e uma mudanca de comando e nao de cuidado:
+  `git commit -F mensagem.txt -- <arquivo> <arquivo> ...`
+O `--` com caminhos faz o commit usar SO aqueles caminhos, a partir da arvore de trabalho,
+ignorando o que estiver no indice. Staging e commit passam a ser um unico comando, sem janela. Com
+isso, commit simultaneo de outro agente nao leva arquivo meu e o meu nao leva arquivo dele.
+Corolario: `git status --short` antes continua valendo para SABER o que existe, e deixa de ser a
+protecao; a protecao e a forma do comando.
+
+NAO SE CONSERTA POR REESCRITA quando ja foi empurrado. 3f14935 ja estava em origin/master quando
+eu notei. Reescrever historia empurrada em repositorio compartilhado com outro agente ativo troca
+um problema de registro por um de arvore, entao a correcao foi para frente: este bloco, e o commit
+seguinte com a mensagem que faltava e a coautoria.
+
 #### PENDENCIA PARA MATEUS
 O modo estruturado NAO foi promovido a padrao: `estruturado=False` segue sendo o padrao e o papel
 auditor-argon nao mudou. A recomendacao com mais apoio na medicao e independente do formato: usar o
