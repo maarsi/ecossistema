@@ -4499,3 +4499,20 @@ ACHADO QUE AFETA PRODUCAO, causado pela atualizacao: no 0.40.19 o qwen3:30b-a3b 
 raciocinio SEM a etiqueta <think> de abertura (so </think>). bin/llm.py limpar_raciocinio nao limpava isso;
 o papel conferencia (qwen3:30b-a3b) devolvia o raciocinio colado. Correcao testada (formatos 0.34, 0.40.19,
 vazio, None); APLICAR so depois que a continuacao da bateria NVIDIA terminar (ela usa o mesmo arquivo).
+
+29/11/2026 07h30 - BATERIA NVIDIA CONCLUIDA (continuacao terminou 02h46). Relatorio:
+/mnt/nvme_lexar/bench_nvidia_20261128/logs/RELATORIO.md (copia em D:\95 - TEMP). Commits 37dc869, f215cee, 917a1d6.
+Parte B: nemotron-3.5-lightning local 0/8 contra 8/8 em raciocinio nos parametros do bench; REMOVIDO.
+Parte C (2 passadas, raciocinio 8 + auditoria 9): NENHUM candidato entra. Titulares mantidos:
+  gemini-4-argon (auditoria): 8/9 e 8/9, falso positivo 0/6, zero falha de chamada em 34, 10 s mediana.
+  deepseek-flash (raciocinio/redacao): 8/8 e 8/8, 2 s mediana.
+  nemotron-3.5-super-vl: falso positivo 5/6 (descartado para auditoria). step-5-preview: deteccao 11/11 mas
+  116 s mediana e falso positivo 2/5 (empate; unico a remedir com suite maior). minimax-m3.1, kimi-k3.1-pro e
+  mistral-large-4: 10 a 12 falhas de chamada em 34 (504 apos 302 s / ConnectionError apos 340 s), descartados.
+  glm-5.3-flash: endpoint sem resposta, nao executado.
+  As suites de raciocinio e auditoria estao NO TETO: o que separou foi latencia, falso positivo e transporte.
+PROPOSTA UNICA DE PAPEL: nemotron-3.5-rerank-8b como reordenador CANDIDATO so para acervo PUBLICO (decisao do Mateus).
+APLICADO 29/11 07h31: correcao de limpar_raciocinio em bin/llm.py (bad0f10); papel conferencia testado (devolve "42" limpo).
+Achado de servidor: no 0.40.19, para qwen3:30b-a3b, pedir think:true separa o raciocinio em 'thinking' e deixa
+'response' limpo; think:false e ignorado.
+Item d_capacidade_transposta da suite auditoria errado por quase todos, inclusive o titular: pendente leitura do Mateus.
