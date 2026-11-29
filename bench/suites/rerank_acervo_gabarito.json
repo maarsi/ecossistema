@@ -1,0 +1,478 @@
+{
+ "nome": "rerank_acervo_gabarito",
+ "data": "2026-11-29",
+ "proposito": "medir se nvidia/nemotron-3.5-rerank-8b melhora a recuperacao no acervo 40 - REFERENCIAS (colecoes ref40_*) contra a ordem da busca local",
+ "independencia": "trechos-fonte sorteados DIRETO das tabelas LanceDB, sem busca semantica e sem rerank; perguntas geradas pelo papel LOCAL doc (qwen3:14b)",
+ "semente": 20261129,
+ "n_sorteados": 36,
+ "n_final": 24,
+ "descartadas": [
+  {
+   "id": "q02",
+   "colecao": "demanda_4sm_geral",
+   "arquivo": "Transportation systems planning methods and applications  2002.pdf",
+   "pagina": 334,
+   "titulo": "Transportation systems planning methods and applications",
+   "pergunta": "Qual é o critério principal para a seleção da base de dados utilizada em processos de microsimulação em estudos de transporte?",
+   "criterio": "b",
+   "motivo": "'critério principal para a seleção da base de dados em microsimulação' e a definicao padrao de insumo desagregado; todo texto de microsimulacao do acervo responde"
+  },
+  {
+   "id": "q03",
+   "colecao": "demanda_4sm_geral",
+   "arquivo": "Method Selection for Travel Forecasting.pdf",
+   "pagina": 113,
+   "titulo": "Method Selection for Travel Forecasting",
+   "pergunta": "Qual é o conceito e a finalidade do modelo de atribuição de tráfego dinâmico no planejamento de sistemas de transporte urbano?",
+   "criterio": "b",
+   "motivo": "pede o conceito e a finalidade de alocacao dinamica de trafego, verbete de manual"
+  },
+  {
+   "id": "q05",
+   "colecao": "demanda_abm_comportamento",
+   "arquivo": "Development of microsimulation activity-based model for san francisco.pdf",
+   "pagina": 7,
+   "titulo": "Development of Microsimulation Activity-Based Model for San Francisco",
+   "pergunta": "Qual é a razão pela qual os coeficientes de tempo em veículo são geralmente menores em modelos baseados em tour do que em modelos baseados em viagem?",
+   "criterio": "a",
+   "motivo": "a pergunta afirma que os coeficientes de tempo em veiculo sao MENORES em modelo por tour; o trecho-fonte diz o contrario, que sao muito SEMELHANTES aos do modelo por viagem"
+  },
+  {
+   "id": "q07",
+   "colecao": "demanda_escolha_discreta",
+   "arquivo": "The Measurement of Urban Travel Demand.pdf",
+   "pagina": 17,
+   "titulo": "THE MEASUREMENT OF URBAN TRAVEL DEMAND",
+   "pergunta": "Qual é o critério utilizado para determinar a preferência por diferentes modos de transporte em modelos de escolha discreta com variáveis binárias?",
+   "criterio": "b",
+   "motivo": "'criterio para determinar a preferencia por modos em modelo de escolha discreta binaria' e o proprio objeto da colecao demanda_escolha_discreta, com 37 mil trechos"
+  },
+  {
+   "id": "q09",
+   "colecao": "demanda_geracao_pgt",
+   "arquivo": "Empirical Mathematical Rules concerning the Distribution and Equilibrium of Population.pdf",
+   "pagina": 12,
+   "titulo": "Empirical Mathematical Rules concerning the Distribution and Equilibrium of Population",
+   "pergunta": "Qual é o conceito matemático utilizado para representar a influência de um corpo celeste ou carga elétrica em termos de sua massa ou carga e distância?",
+   "criterio": "a",
+   "motivo": "a pergunta descreve a ANALOGIA do trecho (potencial gravitacional, carga eletrica) e nao o conceito tratado, que e potencial de populacao; manda a busca para fora do dominio"
+  },
+  {
+   "id": "q13",
+   "colecao": "infraestrutura_rodoviaria_pavimentos",
+   "arquivo": "4 - Rodovias/DER-SP/IP-DE-A00-004_A ESTUDOS PRELIMINARES DE TRAÇADO E ESTUDOS FUNCIONAIS.pdf",
+   "pagina": 10,
+   "titulo": "ESTUDOS PRELIMINARES DE TRAÇADO E ESTUDOS FUNCIONAIS",
+   "pergunta": "Quais são os critérios utilizados na avaliação comparativa de alternativas de projeto em engenharia de transportes, especialmente em relação a aspectos ambientais e técnicos?",
+   "criterio": "b",
+   "motivo": "'criterios de avaliacao comparativa de alternativas de projeto, aspectos ambientais e tecnicos' cabe em qualquer manual de estudo de traçado ou de viabilidade"
+  },
+  {
+   "id": "q18",
+   "colecao": "metodos_quantitativos_sig",
+   "arquivo": "IBM_SPSS_Statistics_Base.pdf",
+   "pagina": 58,
+   "titulo": "IBM SPSS Statistics Base 26",
+   "pergunta": "Como é feita a seleção de variáveis importantes em um modelo de análise de regressão para transporte, considerando critérios de significância e importância dos preditores?",
+   "criterio": "a",
+   "motivo": "o trecho-fonte e o manual do IBM SPSS descrevendo o controle de importancia de preditor na tela; a pergunta inventa um contexto de 'modelo de regressao para transporte'"
+  },
+  {
+   "id": "q21",
+   "colecao": "modos_ferro_aero_hidro",
+   "arquivo": "3 - Ferrovias/DNIT ISF/isf-202-levantamento-aerofotogrametrico-e.pdf",
+   "pagina": 15,
+   "titulo": "ISF-202: LEVANTAMENTO AEROFOTOGRAMÉTRICO E PERFILAMENTO A LASER PARA PROJETOS EXECUTIVOS DE FERROVIAS",
+   "pergunta": "Quais são os critérios para a representação altimétrica em cartas topográficas, especialmente em relação à densidade e distribuição das curvas de nível e pontos cotados?",
+   "criterio": "c",
+   "motivo": "ISF-202 (projetos executivos) e ISF-201 (projetos basicos) tem texto quase igual sobre representacao altimetrica e titulos diferentes: o acerto em documento seria injusto"
+  },
+  {
+   "id": "q22",
+   "colecao": "modos_ferro_aero_hidro",
+   "arquivo": "3 - Ferrovias/DNIT ISF/isf-201-levantamento-aerofotogrametrico-e.pdf",
+   "pagina": 14,
+   "titulo": "ISF-201: LEVANTAMENTO AEROFOTOGRAMÉTRICO E PERFILAMENTO A LASER PARA PROJETOS BÁSICOS DE FERROVIAS",
+   "pergunta": "Quais são os critérios para a apresentação dos resultados de aerotriangulação em projetos de aerolevantamento geoespacial?",
+   "criterio": "c",
+   "motivo": "mesma gemeidade ISF-201 x ISF-202, agora pelo lado do ISF-201"
+  },
+  {
+   "id": "q24",
+   "colecao": "planejamento_politica_legislacao",
+   "arquivo": "5 - Planejamento de Transportes/MCID/TEXTO Mobilidade Urbana Sustentavel Desafios Solucoes.pdf",
+   "pagina": 2,
+   "titulo": "Mobilidade Urbana Sustentável: Desafios, Inovações e Políticas para Cidades Inclusivas",
+   "pergunta": "Quais são os principais critérios e diretrizes utilizados para definir uma política nacional de mobilidade urbana sustentável e integrada?",
+   "criterio": "b",
+   "motivo": "'criterios e diretrizes de uma politica nacional de mobilidade urbana sustentavel' e respondida por boa parte da colecao planejamento_politica_legislacao"
+  },
+  {
+   "id": "q29",
+   "colecao": "trafego_capacidade_sinalizacao",
+   "arquivo": "Planning and Preliminary Engineering Applications Guide to the Highway Capacity Manual.pdf",
+   "pagina": 33,
+   "titulo": "Planning and Preliminary Engineering Applications Guide to the Highway Capacity Manual",
+   "pergunta": "Qual é o critério utilizado para determinar o número de iterações necessárias para a convergência dos volumes de tráfego em métodos de modelagem de transporte?",
+   "criterio": "b",
+   "motivo": "'numero de iteracoes para convergencia dos volumes' e assunto comum a toda a literatura de alocacao de trafego"
+  },
+  {
+   "id": "q30",
+   "colecao": "trafego_fluxo_simulacao",
+   "arquivo": "5 - Planejamento de Transportes/Engenharia de Tráfego/Traffic Analysis Tools/05 - Traffic Analysis Toolbox Case Studies - Benefits and Applications.pdf",
+   "pagina": 10,
+   "titulo": "Traffic Analysis Toolbox Volume V: Traffic Analysis Tools Case Studies— Benefits and Application",
+   "pergunta": "Qual é o método utilizado para prever o impacto de mudanças no uso do solo e melhorias no sistema de transporte na demanda por mobilidade em uma região?",
+   "criterio": "b",
+   "motivo": "descreve o modelo de demanda de quatro etapas inteiro; e a pergunta mais generica possivel neste acervo"
+  }
+ ],
+ "criterios_de_descarte": {
+  "a": "pergunta infiel ao trecho-fonte",
+  "b": "pergunta generica, respondivel por muitos documentos do proprio acervo",
+  "c": "obra gemea com titulo diferente responde igualmente bem"
+ },
+ "acerto_pagina": "mesmo arquivo (ou arquivo equivalente) e pagina com tolerancia de +-1",
+ "acerto_documento": "mesmo arquivo, ou outro arquivo da lista arquivos_equivalentes (mesmo titulo normalizado)",
+ "itens": [
+  {
+   "id": "q01",
+   "pergunta": "Qual é o método utilizado para treinar usuários cegos ou com baixa visão a utilizar um sistema de sinalização sonora baseado em sensores de infravermelho?",
+   "subarea": "acessibilidade_arquitetonica_nbr",
+   "arquivo": "Towards an accessible city removing functional barriers for the blind and vision impaired a case for auditory signs.pdf",
+   "pagina": 13,
+   "titulo": "Towards an Accessible City: Removing Functional Barriers for the Blind and Vision Impaired: A Case for Auditory Signs",
+   "titulo_normalizado": "towards an accessible city removing functional barriers for the blind and vision impaired a case for auditory signs",
+   "arquivos_equivalentes": [
+    "Towards an accessible city removing functional barriers for the blind and vision impaired a case for auditory signs.pdf"
+   ],
+   "caracteres_trecho": 1200,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q04",
+   "pergunta": "Como é modelado o impacto contínuo da duração de uma atividade sobre os potenciais em um modelo de escolha discreta, considerando funções S-shape e parâmetros associados à margem de retorno?",
+   "subarea": "demanda_abm_comportamento",
+   "arquivo": "A need-based model of multi-day, multi-person activity generation.pdf",
+   "pagina": 3,
+   "titulo": "A need-based model of multi-day, multi-person activity generation",
+   "titulo_normalizado": "a need based model of multi day multi person activity generation",
+   "arquivos_equivalentes": [
+    "A need-based model of multi-day, multi-person activity generation.pdf"
+   ],
+   "caracteres_trecho": 1095,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q06",
+   "pergunta": "Qual é o critério utilizado para definir a área a ser incluída nos círculos que representam oportunidades intermediárias e migrantes competidores em modelos preditivos de migração?",
+   "subarea": "demanda_distribuicao_od",
+   "arquivo": "Metropolitan Migration and Intervening Opportunities.pdf",
+   "pagina": 9,
+   "titulo": "Metropolitan Migration and Intervening Opportunities",
+   "titulo_normalizado": "metropolitan migration and intervening opportunities",
+   "arquivos_equivalentes": [
+    "Metropolitan Migration and Intervening Opportunities.pdf"
+   ],
+   "caracteres_trecho": 1194,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q08",
+   "pergunta": "Qual é o critério utilizado para determinar a escolha do horário de partida por viajantes com base em atrasos e tempo de viagem em modelos de planejamento de transporte?",
+   "subarea": "demanda_escolha_discreta",
+   "arquivo": "Willingness to pay for travel time reliability in passenger transport A review and some new empirical evidence.pdf",
+   "pagina": 4,
+   "titulo": "Willingness to pay for travel time reliability in passenger transport: A review and some new empirical evidence",
+   "titulo_normalizado": "willingness to pay for travel time reliability in passenger transport a review and some new empirical evidence",
+   "arquivos_equivalentes": [
+    "Willingness to pay for travel time reliability in passenger transport A review and some new empirical evidence.pdf"
+   ],
+   "caracteres_trecho": 1114,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q10",
+   "pergunta": "Qual é o conceito que explica a diferença entre orçamento aprovado e valor final de contratos em grandes projetos de infraestrutura de transporte e como ele é questionado no contexto de análise de custos e riscos?",
+   "subarea": "economia_avaliacao_regulacao",
+   "arquivo": "The cost performance of transportation projects The fallacy of the.pdf",
+   "pagina": 1,
+   "titulo": "The cost performance of transportation projects: The fallacy of the Planning Fallacy account",
+   "titulo_normalizado": "the cost performance of transportation projects the fallacy of the planning fallacy account",
+   "arquivos_equivalentes": [
+    "The cost performance of transportation projects The fallacy of the.pdf"
+   ],
+   "caracteres_trecho": 1148,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q11",
+   "pergunta": "Como é determinado o valor do tempo de lazer em relação ao benefício líquido do trabalho, considerando a preferência individual por diferentes horários de trabalho e a possibilidade de trabalho em tempo extra?",
+   "subarea": "economia_avaliacao_regulacao",
+   "arquivo": "The evaluation of travelling time.pdf",
+   "pagina": 5,
+   "titulo": "The Evaluation of Travelling Time",
+   "titulo_normalizado": "the evaluation of travelling time",
+   "arquivos_equivalentes": [
+    "The evaluation of travelling time.pdf"
+   ],
+   "caracteres_trecho": 1184,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q12",
+   "pergunta": "Como a abordagem de treinamento de habilidades comportamentais pode ser utilizada para orientar a modificação de um sistema de disciplina progressiva com base nos princípios de reforço em vez de punição?",
+   "subarea": "fora_de_escopo",
+   "arquivo": "2016_Book_AppliedBehaviorAnalysis.pdf",
+   "pagina": 158,
+   "titulo": "Applied Behavior Analysis",
+   "titulo_normalizado": "applied behavior analysis",
+   "arquivos_equivalentes": [
+    "2016_Book_AppliedBehaviorAnalysis.pdf"
+   ],
+   "caracteres_trecho": 1197,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q14",
+   "pergunta": "Quais são os critérios utilizados para ajustar e melhorar a alinhamento de uma via em um entroncamento com base nas velocidades estimadas e nos raios das curvas?",
+   "subarea": "infraestrutura_rodoviaria_pavimentos",
+   "arquivo": "5 - Planejamento de Transportes/MCID/TEXTO Guide for roundabouts.pdf",
+   "pagina": 398,
+   "titulo": "Guide for Roundabouts",
+   "titulo_normalizado": "guide for roundabouts",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/MCID/TEXTO Guide for roundabouts.pdf"
+   ],
+   "caracteres_trecho": 1110,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q15",
+   "pergunta": "Qual é o principal benefício do modelo HEV em comparação ao modelo logit comum em situações de escolha múltipla?",
+   "subarea": "logistica_transporte_carga",
+   "arquivo": "A Stated preference freight mode choice model.pdf",
+   "pagina": 6,
+   "titulo": "A Stated preference freight mode choice model",
+   "titulo_normalizado": "a stated preference freight mode choice model",
+   "arquivos_equivalentes": [
+    "A Stated preference freight mode choice model.pdf"
+   ],
+   "caracteres_trecho": 475,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q16",
+   "pergunta": "Qual é o critério utilizado para comparar a viabilidade econômica entre os modelos de entrega com base em depósito móvel e o modelo tradicional de entrega em diferentes bairros?",
+   "subarea": "logistica_transporte_carga",
+   "arquivo": "0 - Arquivos_nao_cadastrados/1-s2.0-S1361920917308295-main.pdf",
+   "pagina": 9,
+   "titulo": "Assessing the sustainability of mobile depots: The case of urban freight distribution in Rio de Janeiro",
+   "titulo_normalizado": "assessing the sustainability of mobile depots the case of urban freight distribution in rio de janeiro",
+   "arquivos_equivalentes": [
+    "0 - Arquivos_nao_cadastrados/1-s2.0-S1361920917308295-main.pdf"
+   ],
+   "caracteres_trecho": 1104,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q17",
+   "pergunta": "Qual é o critério utilizado para avaliar a adequação de um modelo de análise de variância aplicado a um modelo logit com variáveis qualitativas e interações entre elas?",
+   "subarea": "metodos_quantitativos_sig",
+   "arquivo": "Practical Methods for Design and Complex Analysis of Complex Surveys.pdf",
+   "pagina": 328,
+   "titulo": "Practical Methods for Design and Analysis of Complex Surveys",
+   "titulo_normalizado": "practical methods for design and analysis of complex surveys",
+   "arquivos_equivalentes": [
+    "Practical Methods for Design and Complex Analysis of Complex Surveys.pdf"
+   ],
+   "caracteres_trecho": 1197,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q19",
+   "pergunta": "Qual é o método utilizado para identificar perfis de clientes com base em características e objetivos de empréstimo?",
+   "subarea": "metodos_quantitativos_sig",
+   "arquivo": "Applying TwoStep Cluster Analysis for Identifying Bank Customers Profile.pdf",
+   "pagina": 9,
+   "titulo": "Applying TwoStep Cluster Analysis for Identifying Bank Customers’ Profile",
+   "titulo_normalizado": "applying twostep cluster analysis for identifying bank customers profile",
+   "arquivos_equivalentes": [
+    "Applying TwoStep Cluster Analysis for Identifying Bank Customers Profile.pdf"
+   ],
+   "caracteres_trecho": 550,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q20",
+   "pergunta": "Qual é o método utilizado para detectar a ocupação de vagas de estacionamento em ambientes internos utilizando sensores magnéticos e redes veiculares ad hoc?",
+   "subarea": "mobilidade_ativa_tdm",
+   "arquivo": "A study on smart parking guidance algorithm.pdf",
+   "pagina": 3,
+   "titulo": "A study on smart parking guidance algorithm",
+   "titulo_normalizado": "a study on smart parking guidance algorithm",
+   "arquivos_equivalentes": [
+    "A study on smart parking guidance algorithm.pdf"
+   ],
+   "caracteres_trecho": 1080,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q23",
+   "pergunta": "Qual é o critério para determinar se os campos relacionados aos eixos de um veículo são classificados como críticos ou não em formatos de registro específicos?",
+   "subarea": "pesquisa_levantamento_dados",
+   "arquivo": "5 - Planejamento de Transportes/Engenharia de Tráfego/Semaforo/TrafficMonitoringGuide2016.pdf",
+   "pagina": 284,
+   "titulo": "Traffic Monitoring Guide",
+   "titulo_normalizado": "traffic monitoring guide",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/Engenharia de Tráfego/Semaforo/TrafficMonitoringGuide1995.pdf",
+    "5 - Planejamento de Transportes/Engenharia de Tráfego/Semaforo/TrafficMonitoringGuide2016.pdf"
+   ],
+   "caracteres_trecho": 1196,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q25",
+   "pergunta": "Como o uso de transporte público pode influenciar a capacidade econômica e a distribuição de despesas entre transporte, moradia e outros serviços?",
+   "subarea": "planejamento_politica_legislacao",
+   "arquivo": "5 - Planejamento de Transportes/MCID/TEXTO Transportation systems for livable communities.pdf",
+   "pagina": 56,
+   "titulo": "Transportation Systems for Livable Communities",
+   "titulo_normalizado": "transportation systems for livable communities",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/MCID/TEXTO Transportation systems for livable communities.pdf"
+   ],
+   "caracteres_trecho": 745,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q26",
+   "pergunta": "Qual é o critério utilizado para comparar os impactos das diferentes alternativas de construção no número de acidentes e na taxa de colisões durante o período de estudo?",
+   "subarea": "redes_alocacao_equilibrio",
+   "arquivo": "5 - Planejamento de Transportes/Engenharia de Tráfego/Traffic Analysis Tools/09 - Work Zone Modeling and Simulation - A Guide for Analysts.pdf",
+   "pagina": 112,
+   "titulo": "Work Zone Modeling and Simulation - A Guide for Analysts",
+   "titulo_normalizado": "work zone modeling and simulation a guide for analysts",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/Engenharia de Tráfego/Traffic Analysis Tools/09 - Work Zone Modeling and Simulation - A Guide for Analysts.pdf"
+   ],
+   "caracteres_trecho": 1168,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q27",
+   "pergunta": "Quais fatores podem dificultar a viabilização de projetos de transporte público em regiões com menor capacidade institucional e financeira?",
+   "subarea": "sustentabilidade_energia_clima",
+   "arquivo": "5 - Planejamento de Transportes/MCID/BID Mobilidade urbana e a agenda ASG um caminho para o desenvolvimento sustentável.pdf",
+   "pagina": 66,
+   "titulo": "Mobilidade Urbana e Agenda ASG Um Caminho Para o Desenvolvimento Econômico e Sustentável",
+   "titulo_normalizado": "mobilidade urbana e agenda asg um caminho para o desenvolvimento economico e sustentavel",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/MCID/BID Mobilidade urbana e a agenda ASG um caminho para o desenvolvimento sustentável.pdf"
+   ],
+   "caracteres_trecho": 955,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q28",
+   "pergunta": "Qual é o critério utilizado para determinar a porcentagem de demanda que segue a rota alternativa sugerida pelos sistemas de mensagem variável em simulações de tráfego?",
+   "subarea": "trafego_capacidade_sinalizacao",
+   "arquivo": "Impact of traffic management on black carbon emissions a microsimulation study.pdf",
+   "pagina": 17,
+   "titulo": "Impact of Traffic Management on Black Carbon Emissions: a Microsimulation Study",
+   "titulo_normalizado": "impact of traffic management on black carbon emissions a microsimulation study",
+   "arquivos_equivalentes": [
+    "Impact of traffic management on black carbon emissions a microsimulation study.pdf"
+   ],
+   "caracteres_trecho": 1171,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q31",
+   "pergunta": "Qual é o objetivo principal do programa de melhoria da segurança viária em escala ampliada no qual a ChinaRAP está centralizado?",
+   "subarea": "trafego_seguranca_viaria",
+   "arquivo": "5 - Planejamento de Transportes/Engenharia de Tráfego/iRAP/iRAP Branding Guideline 2018.pdf",
+   "pagina": 21,
+   "titulo": "iRAP Branding Guideline 2018",
+   "titulo_normalizado": "irap branding guideline 2018",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/Engenharia de Tráfego/iRAP/iRAP Branding Guideline 2018.pdf"
+   ],
+   "caracteres_trecho": 1195,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q32",
+   "pergunta": "Qual é o conceito e a finalidade de uma auditoria de sistemas de sinalização de tráfego realizada por uma equipe independente e qual seu papel no aprimoramento de programas de gestão de sinalização?",
+   "subarea": "trafego_seguranca_viaria",
+   "arquivo": "NTOC-Traffic-Signal-Audit-Guide.pdf",
+   "pagina": 2,
+   "titulo": "Audit Traffic Signal Guide",
+   "titulo_normalizado": "audit traffic signal guide",
+   "arquivos_equivalentes": [
+    "NTOC-Traffic-Signal-Audit-Guide.pdf"
+   ],
+   "caracteres_trecho": 1134,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q33",
+   "pergunta": "Qual é o método utilizado para avaliar a eficácia de aumentos estratégicos de capacidade em ligações alternativas de uma rede de transporte público para mitigar impactos de interrupções inesperadas?",
+   "subarea": "transporte_publico_tpc",
+   "arquivo": "Planning for the unexpected the value of reserve capacity for public transport network robustness.pdf",
+   "pagina": 4,
+   "titulo": "Planning for the unexpected the value of reserve capacity for public transport network robustness",
+   "titulo_normalizado": "planning for the unexpected the value of reserve capacity for public transport network robustness",
+   "arquivos_equivalentes": [
+    "Planning for the unexpected the value of reserve capacity for public transport network robustness.pdf"
+   ],
+   "caracteres_trecho": 1132,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q34",
+   "pergunta": "Quais são as estratégias adotadas para requalificar a mão de obra de cobradores de ônibus após a eliminação de seus postos de trabalho?",
+   "subarea": "transporte_publico_tpc",
+   "arquivo": "5 - Planejamento de Transportes/TPC/NTU BRL/NTU Anuário 2021-2022.pdf",
+   "pagina": 58,
+   "titulo": "Anuário NTU: 2021-2022",
+   "titulo_normalizado": "anuario ntu 2021 2022",
+   "arquivos_equivalentes": [
+    "5 - Planejamento de Transportes/TPC/NTU BRL/NTU Anuário 2021-2022.pdf"
+   ],
+   "caracteres_trecho": 1155,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q35",
+   "pergunta": "Qual é o método utilizado para transformar dados em formato ASCII em formatos compatíveis com o ArcInfo dentro da interface gráfica do sistema?",
+   "subarea": "uso_solo_acessibilidade_espacial",
+   "arquivo": "Gis software for measuring space-time accessibility in transportation planning and analysis.pdf",
+   "pagina": 9,
+   "titulo": "GIS Software for Measuring Space-Time Accessibility in Transportation Planning and Analysis",
+   "titulo_normalizado": "gis software for measuring space time accessibility in transportation planning and analysis",
+   "arquivos_equivalentes": [
+    "Gis software for measuring space-time accessibility in transportation planning and analysis.pdf"
+   ],
+   "caracteres_trecho": 1193,
+   "gerador": "qwen3:14b"
+  },
+  {
+   "id": "q36",
+   "pergunta": "Como a proximidade dos valores de um indicador de acessibilidade à média está relacionada à eqüidade no acesso a escolas entre diferentes zonas de uma região?",
+   "subarea": "uso_solo_acessibilidade_espacial",
+   "arquivo": "Desenvolvimento de uma metodologia para análise locacional de sistemas educacionais usando modelos de interação espacial e indicadores de acessibilidade.pdf",
+   "pagina": 118,
+   "titulo": "Desenvolvimento de uma metodologia para análise locacional de sistemas educacionais usando modelos de interação espacial e indicadores de acessibilidade",
+   "titulo_normalizado": "desenvolvimento de uma metodologia para analise locacional de sistemas educacionais usando modelos de interacao espacial e indicadores de acessibilidade",
+   "arquivos_equivalentes": [
+    "Desenvolvimento de uma metodologia para análise locacional de sistemas educacionais usando modelos de interação espacial e indicadores de acessibilidade.pdf"
+   ],
+   "caracteres_trecho": 800,
+   "gerador": "qwen3:14b"
+  }
+ ],
+ "sha256_do_corpo_sem_este_campo": "dcc12d901b6b57738cd90765f75de5ab5b275bc2ce5320d3744866ea1c862733"
+}

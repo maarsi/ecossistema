@@ -4525,3 +4525,33 @@ modal") os 20 logits ficaram comprimidos (-2,29 a -2,44) e o rerank pos um exerc
 pior que a ordem local. Amostra de um, mas e o risco que o relatorio apontou: o ganho medido no Anuario DER-PR
 (perguntas factuais num documento so) pode nao valer no acervo (muitos documentos, perguntas conceituais).
 NAO exposto na ferramenta MCP do Windows ate passar por teste com gabarito no proprio acervo.
+29/11/2026 12h16 - BATERIA RERANK x ACERVO CONCLUIDA (responde a pendencia aberta no alerta de 29/11 08h)
+Relatorio: /mnt/nvme_lexar/bench_rerank_acervo_20261129/logs/RELATORIO.md (copia em D:\95 - TEMP).
+Pre-registro em logs/PRE_REGISTRO.md (12:06, nunca editado); resultados em
+bench/resultados/20261129_rerank_acervo.jsonl; suite em bench/suites/rerank_acervo_gabarito.json
+(24 perguntas, sha256 a1f8c439f792a414c26832d8a7e6b51ae6b798cc6a161802f787098b5cb62b9d).
+GABARITO INDEPENDENTE DOS BRACOS: 36 trechos sorteados direto das tabelas LanceDB (semente 20261129,
+estratificado pelas 22 subareas, sem busca e sem rerank), pergunta de cada um gerada pelo qwen3:14b LOCAL;
+12 descartadas na revisao (3 infieis ao trecho, 7 genericas, 2 de obras gemeas ISF-201/202), sobraram 24.
+RESULTADO (3 passadas, desvio ZERO; os dois bracos com os MESMOS 20 candidatos, gerados uma vez e gravados):
+  DOCUMENTO: acerto@1 18 -> 22 de 24 (75,0% -> 91,7%), @5 20 -> 22 (83,3% -> 91,7%), @10 22 -> 23.
+  PAGINA:    acerto@1 18 -> 21 (75,0% -> 87,5%), @5 20 -> 22, @10 22 = 22. Posicao media 3,00 -> 2,17.
+  Teto de reordenacao 23 de 24: R ENCOSTA no teto em @10 de documento; o que falta ali e recuperacao.
+  R VENCE pelo criterio pre-registrado (>1 pergunta em @5 de documento sem perder em @1 de documento).
+  Custo ~1 s por consulta. Busca local e rerank DETERMINISTICOS nas 3 passadas.
+O ALERTA DE 29/11 NAO ERA ARTEFATO: nas 21 perguntas que R acerta em 1o o melhor logit tem mediana -1,90 e
+amplitude mediana 1,64; nas 2 que erra, melhor logit -2,28 e -2,66 e as DUAS MENORES amplitudes da suite
+(1,00 e 0,79). Mas NAO vira limiar: q14, 3a amplitude mais estreita (0,90), foi o maior ganho (13o -> 1o).
+Compressao e sinal para o operador desconfiar, nao teste que o codigo possa aplicar.
+ACHADO QUE AFETA QUEM USAR nv_api.rerank: HTTP 422 "input rejected by content safety screening" em 1 das 24
+perguntas, nas 3 passadas. Bisecao passagem por passagem: UMA passagem reprova o lote INTEIRO de 20, e era a
+pagina 36 de "Conditional logit analysis of qualitative choice behavior" (McFadden), pagina de REFERENCIAS
+BIBLIOGRAFICAS. nv_api acerta em nao repetir 4xx e consulta_acervo acerta em cair na ordem local, mas o aviso
+vai para stderr e se perde numa ponte MCP. Taxa observada 4,2%; houve tambem 1 HTTP 503 em 72 chamadas.
+PROPOSTA (nao aplicada; decisao do Mateus): EXPOR --rerank-nuvem na ferramenta MCP, DESLIGADA por padrao, com
+tres condicoes: (1) recusar o parametro fora das colecoes ref40_*; (2) a falha do rerank aparecer na RESPOSTA
+("rerank nao aplicado, ordem local"), nao no stderr; (3) devolver a amplitude dos logits junto do resultado.
+RESSALVA QUE ACOMPANHA ESTES NUMEROS: gabarito SINTETICO (perguntas escritas por modelo a partir do proprio
+trecho a ser encontrado), uma pergunta por trecho, 24 itens (1 pergunta = 4,17 pontos), 18 das 22 subareas,
+suite perto do teto. Os 75,0% de @1 da busca local pura sao altos demais para o uso diario. Remedicao
+sugerida antes de encerrar o assunto: 30 a 40 perguntas escritas pelo Mateus, sem o trecho a vista.
