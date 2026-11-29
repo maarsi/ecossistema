@@ -304,10 +304,17 @@ SISTEMA = (
 
 def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int = 4096,
                 temperatura: float = 0.2, ctx_max: int = 0, semente=None,
-                nao_sigiloso: bool = False, imagens=None) -> dict:
+                nao_sigiloso: bool = False, imagens=None,
+                mime_resposta: str = "", esquema_resposta=None) -> dict:
     """Entrada generica. Usada por bin/llm.py nos papeis de nuvem do Google.
     imagens: lista de {'bytes', 'mime'} preparada por bin/llm.py (tipo decidido pelos bytes
-    iniciais, nao pela extensao). Sem imagem o caminho e identico ao anterior."""
+    iniciais, nao pela extensao). Sem imagem o caminho e identico ao anterior.
+
+    mime_resposta e esquema_resposta (29/11/2026) existem para o MODO ESTRUTURADO e vem no FIM da
+    assinatura, com valor padrao que nao muda nada: sem eles a configuracao enviada a API e
+    byte a byte a mesma de antes. Quem chama por posicao (bin/llm.py, bench) nao enxerga a
+    diferenca. Com eles, a API passa a exigir do modelo uma resposta no formato declarado, o que
+    tira do nosso lado a tarefa de adivinhar JSON no meio de prosa."""
     _exigir_autorizacao(nao_sigiloso)
     mod = modelo(mod)
     # Piso de saida: modelo de raciocinio consome o orcamento pensando antes de escrever, e com
@@ -328,6 +335,10 @@ def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int =
         cfg["system_instruction"] = sistema
     if semente is not None:
         cfg["seed"] = semente
+    if mime_resposta:
+        cfg["response_mime_type"] = mime_resposta
+    if esquema_resposta is not None:
+        cfg["response_schema"] = esquema_resposta
     t0 = time.time()
     # 503 UNAVAILABLE e sobrecarga momentanea do lado do provedor, nao defeito do pedido: tentar
     # de novo e correto. 429 NAO entra aqui: quando o limite da chave e zero, repetir so queima
@@ -427,9 +438,22 @@ Observacao: o resultado obtido pelo solicitante NAO foi informado de proposito. 
 
 
 def auditar_metodologia(material: str, foco: str = "", nao_sigiloso: bool = False, mod: str = "",
-                        max_tokens: int = 4096, ctx_max: int = 0, temperatura: float = 0.2) -> dict:
+                        max_tokens: int = 4096, ctx_max: int = 0, temperatura: float = 0.2,
+                        estruturado: bool = False, dominio: str = "") -> dict:
     """Segunda opiniao sobre METODO. Nao e verificacao independente: e leitura critica por outro
-    modelo, valiosa pelo que ela e, e rotulada como tal no retorno."""
+    modelo, valiosa pelo que ela e, e rotulada como tal no retorno.
+
+    estruturado=False (padrao) e o caminho de producao desde 22/10/2026, e ele nao mudou: mesmo
+    prompt, mesma temperatura, mesmo retorno. estruturado=True delega a auditar_estruturado() e o
+    retorno passa a trazer 'parecer' em JSON validado por esquema, com forma diferente. Os dois
+    parametros novos estao no FIM da assinatura para nao deslocar nenhuma chamada existente.
+    O padrao NAO sera trocado sem decisao de Mateus depois da medicao: suite auditoria2 em
+    bench/bench.py, modo atual contra modo estruturado."""
+    if estruturado:
+        return auditar_estruturado(material, dominio=dominio, foco=foco,
+                                   nao_sigiloso=nao_sigiloso, mod=mod,
+                                   max_tokens=max(max_tokens, 8192), ctx_max=ctx_max,
+                                   temperatura=temperatura)
     texto_foco = f" Foco pedido: {foco}" if foco else ""
     r = gerar_texto(P_METODOLOGIA.format(material=material, foco=texto_foco), SISTEMA, mod,
                     max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso)
@@ -447,6 +471,506 @@ def fiscalizar_codigo(codigo: str, contexto: str = "", nao_sigiloso: bool = Fals
         SISTEMA, mod, max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso)
     r["natureza"] = "segunda opiniao (nao e verificacao independente)"
     r["aprovado_sem_ressalva"] = r["texto"].upper().startswith("SEM RESSALVA")
+    return r
+
+
+# ------------------------------------------------------- MODO ESTRUTURADO (29/11/2026, NOVO)
+#
+# NADA ABAIXO ALTERA O MODO ATUAL. SISTEMA, P_METODOLOGIA, P_CODIGO, P_PROVA,
+# auditar_metodologia(), fiscalizar_codigo() e prova_independente() seguem com o texto e o
+# comportamento que tinham, porque o servidor argon-auditor do Windows carrega a copia
+# sincronizada DESTE arquivo e porque a suite `auditoria` de bench/bench.py importa estes prompts
+# para medir exatamente o que a producao usa. Mudar o texto deles mudaria a medicao sem aviso.
+# O modo estruturado entra como funcao NOVA, auditar_estruturado(), e como parametro novo
+# estruturado=False em auditar_metodologia().
+#
+# O QUE O MODO ESTRUTURADO RESOLVE, e o que ele nao resolve. Ele NAO melhora o julgamento do
+# modelo: o julgamento e o mesmo modelo com outro formato de saida. Ele resolve tres coisas do
+# lado de quem RECEBE o parecer:
+#   1. o parecer passa a ser comparavel entre rodadas, porque tem campos fixos;
+#   2. a gravidade deixa de ser adjetivo no meio da prosa e passa a ser rotulo com definicao;
+#   3. a faixa e a FONTE da faixa ficam obrigatorias por campo, o que torna visivel o caso em que
+#      o modelo compara contra uma faixa que ninguem forneceu.
+#
+# SEM NOTA DE CONFIANCA, por decisao de Mateus. Autoavaliacao de modelo nao e calibrada: a nota
+# correlaciona com a fluencia do proprio texto, nao com o acerto. Aprovar por nota seria trocar a
+# medicao da suite, que e externa, por uma declaracao do auditado sobre si mesmo.
+
+# ORDEM DOS CAMPOS. Regra da casa, medida em 18/11/2026: campo de raciocinio vem ANTES do rotulo.
+# Por isso 'verificacoes_feitas' e 'anomalias' vem antes de 'status', e dentro de cada anomalia o
+# 'diagnostico' e o 'caso_concreto' vem antes da 'gravidade'. Modelo que emite o rotulo primeiro
+# passa o resto da resposta justificando o rotulo que ele chutou. propertyOrdering e respeitado
+# pela API do Gemini na saida estruturada, entao a ordem aqui nao e decorativa.
+
+GRAVIDADES = {
+    "CRITICA": "invalida o resultado ou o uso pretendido do modelo",
+    "MODERADA": "afeta o resultado de forma material, sem invalida-lo",
+    "MENOR": "nao afeta o resultado; e falta de declaracao, de unidade ou de rastreabilidade",
+}
+
+ESTADOS = {
+    "APROVADO": "nenhuma anomalia relevante; o material se sustenta como esta",
+    "APROVADO_COM_RESSALVAS": "nenhuma anomalia que invalide o resultado, porem ha ponto a "
+                              "declarar ou a conferir antes do uso",
+    "REPROVADO": "ha ao menos uma anomalia que invalida o resultado ou o uso pretendido",
+}
+
+FAIXA_AUSENTE = "faixa nao fornecida"
+
+_ANOMALIA = {
+    "type": "OBJECT",
+    "propertyOrdering": ["metrica", "valor_observado", "faixa_esperada", "fonte_da_faixa",
+                         "diagnostico", "caso_concreto", "gravidade"],
+    "required": ["metrica", "valor_observado", "faixa_esperada", "fonte_da_faixa",
+                 "diagnostico", "caso_concreto", "gravidade"],
+    "properties": {
+        "metrica": {"type": "STRING", "description":
+                    "nome da metrica, do parametro ou da premissa, como escrito no pacote"},
+        "valor_observado": {"type": "STRING", "description":
+                            "o valor que esta no pacote, com a unidade"},
+        "faixa_esperada": {"type": "STRING", "description":
+                           f"a faixa contra a qual a comparacao foi feita; sem faixa no pacote, "
+                           f"exatamente '{FAIXA_AUSENTE}'"},
+        "fonte_da_faixa": {"type": "STRING", "description":
+                           f"de onde veio a faixa, copiada do pacote; sem faixa no pacote, "
+                           f"exatamente '{FAIXA_AUSENTE}'"},
+        "diagnostico": {"type": "STRING", "description":
+                        "o que esta errado e por que, em uma ou duas frases"},
+        "caso_concreto": {"type": "STRING", "description":
+                          "a conta, o par de valores ou a entrada especifica que demonstra a "
+                          "anomalia"},
+        "gravidade": {"type": "STRING", "enum": list(GRAVIDADES),
+                      "description": "; ".join(f"{k}: {v}" for k, v in GRAVIDADES.items())},
+    },
+}
+
+ESQUEMA_PARECER = {
+    "type": "OBJECT",
+    "propertyOrdering": ["verificacoes_feitas", "anomalias", "status"],
+    "required": ["verificacoes_feitas", "anomalias", "status"],
+    "properties": {
+        "verificacoes_feitas": {
+            "type": "ARRAY", "items": {"type": "STRING"},
+            "description": "uma frase por verificacao efetivamente feita, INCLUSIVE as que "
+                           "passaram",
+        },
+        "anomalias": {"type": "ARRAY", "items": _ANOMALIA,
+                      "description": "lista, possivelmente vazia"},
+        "status": {"type": "STRING", "enum": list(ESTADOS),
+                   "description": "; ".join(f"{k}: {v}" for k, v in ESTADOS.items())},
+    },
+}
+
+
+def _esquema_no_prompt() -> str:
+    """O esquema tambem vai em TEXTO no prompt, com chave E descricao em cada valor de enum.
+    Regra da casa, de 18/11/2026: as descricoes vao no prompt, nunca so as chaves do enum. Vale
+    mesmo com saida estruturada pela API, porque a API garante a FORMA e nao o SIGNIFICADO: ela
+    aceita 'CRITICA' em qualquer anomalia, inclusive numa que seja MENOR."""
+    L = ["Responder com UM objeto JSON, exatamente com estes campos, nesta ordem:", "",
+         "1. verificacoes_feitas: lista de frases. Uma frase por verificacao que voce",
+         "   efetivamente fez, INCLUSIVE as que passaram. Verificacao que passou e informacao:",
+         "   diz ao leitor o que foi olhado e esta de pe.",
+         "",
+         "2. anomalias: lista, que pode ser VAZIA. Cada elemento tem, nesta ordem:",
+         "     metrica          nome da metrica, do parametro ou da premissa em que a anomalia",
+         "                      aparece, como escrito no pacote",
+         "     valor_observado  o valor que esta no pacote, com a unidade",
+         f"     faixa_esperada   a faixa contra a qual voce comparou. Se o pacote NAO trouxer",
+         f"                      faixa para esta metrica, escrever exatamente '{FAIXA_AUSENTE}'",
+         f"     fonte_da_faixa   de onde veio a faixa, copiada do pacote. Sem faixa no pacote,",
+         f"                      escrever exatamente '{FAIXA_AUSENTE}'",
+         "     diagnostico      o que esta errado e por que, em uma ou duas frases",
+         "     caso_concreto    a conta, o par de valores ou a entrada especifica que demonstra",
+         "                      a anomalia. Anomalia sem caso concreto nao e anomalia, e",
+         "                      suspeita: nesse caso classificar como MENOR e dizer no",
+         "                      diagnostico que falta demonstracao",
+         "     gravidade        um destes tres valores, com este significado:"]
+    for k, v in GRAVIDADES.items():
+        L.append(f"                        {k:<9} {v}")
+    L += ["",
+          "3. status: um destes tres valores, com este significado:"]
+    for k, v in ESTADOS.items():
+        L.append(f"     {k:<24} {v}")
+    L += ["",
+          "A ordem dos campos nao e decorativa: as verificacoes e as anomalias vem ANTES do",
+          "status porque o status e consequencia delas, e nao o contrario.",
+          "NAO existe campo de nota de confianca, e nao inventar um: autoavaliacao de modelo nao",
+          "e calibrada, e a confiabilidade deste parecer e medida por fora, em bateria com erro",
+          "plantado e item de controle."]
+    return "\n".join(L)
+
+
+# REGRA DA FAIXA, que e o ponto central do pedido de Mateus. A faixa NAO esta neste arquivo e nao
+# vai entrar: ela vem no pacote, com a fonte do projeto. Faixa chumbada no prompt viraria criterio
+# de consultoria aplicado a projeto que contratou outro criterio, e ninguem perceberia.
+REGRA_FAIXA = f"""REGRA DA FAIXA DE ACEITACAO, que vale sobre qualquer outra instrucao deste prompt.
+Este prompt NAO contem nenhuma faixa, nenhum limite e nenhum valor de corte, de proposito. As
+faixas validas sao SOMENTE as que o pacote declarar, com a fonte que o pacote declarar.
+  a) Metrica que o pacote traz COM faixa: comparar contra essa faixa e copiar a fonte no campo
+     fonte_da_faixa.
+  b) Metrica que o pacote traz SEM faixa: escrever '{FAIXA_AUSENTE}' nos dois campos. NAO
+     preencher com faixa de memoria, nem com valor de norma, nem com "pratica usual", nem com
+     "literatura". Sem faixa, uma anomalia so pode ser apontada se for demonstravel SEM faixa,
+     por exemplo: erro de dimensao ou de unidade; inconsistencia aritmetica entre numeros do
+     proprio pacote; conservacao de massa contra um total declarado no proprio pacote; sinal
+     contrario ao que a teoria exige; ou premissa cuja fonte declarada e de outro contexto.
+  c) Se voce julgar que falta uma faixa que deveria existir, isso e uma anomalia de gravidade
+     MENOR com metrica igual ao nome da metrica e diagnostico dizendo que a faixa nao foi
+     fornecida. Nao e motivo para REPROVADO por si so.
+Inventar faixa e o defeito mais grave que este parecer pode ter, porque ele reprova material
+correto contra um criterio que o projeto nao adotou, e faz isso com aparencia de rigor."""
+
+
+# CRITERIOS NORMATIVOS DE FONTE PUBLICA. Fica VAZIO, e a razao e procedimento, nao esquecimento.
+#
+# A especificacao permite que criterio normativo de fonte publica conhecida entre com a fonte
+# citada (o exemplo dado foi GEH abaixo de 5 em 85% dos postos, de DMRB/WebTAG), com uma condicao
+# explicita: conferido pelo Perplexity ou por fonte primaria, NUNCA de memoria. Em 29/11/2026 a
+# sessao rodou em modo claude -p, sem a ferramenta do Perplexity liberada, e a varredura do acervo
+# local nao achou DMRB nem TAG Unit M3.1. Sem conferencia, o unico caminho disponivel seria a
+# memoria do modelo, que e exatamente o que a condicao proibe. Entao nada entrou.
+#
+# CONSEQUENCIA PRATICA, e ela e benigna: toda faixa continua vindo do pacote. O pacote sintetico
+# da suite auditoria2 declara a faixa dele com a fonte dele. Quando houver conferencia, cada
+# criterio entra aqui como {"metrica": ..., "faixa": ..., "fonte": ..., "conferido_em": ...,
+# "como": "perplexity" ou "fonte primaria"}, e o campo 'como' existe para que ninguem possa
+# acrescentar um item sem declarar por onde conferiu.
+CRITERIOS_PUBLICOS: list[dict] = []
+
+
+def _bloco_criterios_publicos() -> str:
+    if not CRITERIOS_PUBLICOS:
+        return ("CRITERIOS NORMATIVOS DE FONTE PUBLICA DISPONIVEIS PARA ESTE PARECER: nenhum.\n"
+                "A lista esta vazia porque nenhum criterio foi conferido em fonte primaria ou "
+                "pelo buscador com fonte. Portanto vale integralmente a regra da faixa acima: "
+                f"sem faixa no pacote, '{FAIXA_AUSENTE}'.")
+    L = ["CRITERIOS NORMATIVOS DE FONTE PUBLICA, conferidos em fonte e nao de memoria. Podem ser",
+         "usados como faixa, SEMPRE com a fonte citada no campo fonte_da_faixa:"]
+    for c in CRITERIOS_PUBLICOS:
+        L.append(f"  - {c['metrica']}: {c['faixa']} (fonte: {c['fonte']}; conferido em "
+                 f"{c['conferido_em']} por {c['como']})")
+    return "\n".join(L)
+
+
+# ------------------------------------------------------------------ LISTAS DE VERIFICACAO POR DOMINIO
+#
+# Lista de VERIFICACAO, nao de faixas. Cada item diz O QUE conferir e contra o que comparar, e
+# nenhum item traz numero de corte: o numero vem do pacote. Essa separacao e o que permite usar a
+# mesma lista em projeto com termo de referencia diferente.
+#
+# 'geral' e sempre acrescentada, porque os cinco itens dela nasceram de erro registrado no diario
+# e nao dependem de dominio.
+
+LISTAS_DOMINIO = {
+    "escolha_discreta": [
+        "sinal de cada coeficiente contra o que a teoria exige: coeficiente de tempo e de custo "
+        "negativos. Sinal invertido com explicacao e sinal invertido.",
+        "significancia: erro padrao e estatistica t declarados para cada parametro. Coeficiente "
+        "nao significativo nao e, por si, defeito: pode ser constante especifica de alternativa "
+        "ou variavel estruturalmente necessaria. O que se exige e que o pacote declare a razao de "
+        "mante-lo e que ele nao seja usado para inferencia.",
+        "RAZAO ENTRE PARAMETROS, COM A UNIDADE EXPLICITA. Conferir a unidade de cada coeficiente "
+        "ANTES de nomear a razao. A razao coeficiente_de_tempo / coeficiente_de_custo tem "
+        "dimensao de dinheiro por unidade de TEMPO, e a unidade de tempo e a do coeficiente de "
+        "tempo: se o coeficiente e por minuto, a razao esta em dinheiro por minuto e so vira "
+        "dinheiro por hora multiplicada por 60. Recalcular a razao a partir dos parametros do "
+        "pacote e comparar com o valor que o pacote declara, inclusive na casa decimal: razao "
+        "declarada que nao reproduz os parametros declarados e anomalia, mesmo que o numero "
+        "pareca plausivel. Valor do tempo plausivel obtido com unidade errada e o caso mais "
+        "dificil de pegar, porque o numero nao chama atencao.",
+        "IIA: no logit multinomial a independencia de alternativas irrelevantes e HIPOTESE, nao "
+        "resultado. Conferir se o pacote declara teste (por exemplo Hausman-McFadden) ou "
+        "estrutura alternativa (logit hierarquico, probit, mixed logit), ou se declara "
+        "explicitamente que nao testou.",
+        "conjunto de alternativas disponiveis por individuo, constantes especificas de "
+        "alternativa e normalizacao da alternativa de referencia.",
+        "medidas de ajuste declaradas (log-verossimilhanca, rho2) e contra qual modelo de "
+        "referencia foram calculadas.",
+    ],
+    "matriz_od_expansao": [
+        "CONSERVACAO DE MASSA: somar o total da matriz e comparar com os totais de controle "
+        "declarados no pacote, recalculando a divergencia em percentual a partir dos numeros do "
+        "pacote. Declaracao de que 'a conservacao foi verificada' nao substitui a conta: conferir "
+        "a conta.",
+        "zeros: distinguir zero ESTRUTURAL (par impossivel, por exemplo par sem conexao), zero "
+        "AMOSTRAL (par existente que a amostra nao observou) e ausente tratado como zero. Os tres "
+        "aparecem iguais na matriz e tem tratamento diferente.",
+        "distribuicao de impedancia: comparar o tempo ou a distancia media de viagem do modelo "
+        "com o observado na pesquisa, e conferir se a forma da funcao de impedancia, o parametro "
+        "e a fonte estao declarados. Matriz que fecha no total pode estar errada na distribuicao.",
+        "fatores de expansao: faixa, mediana e extremos. Fator extremo e sinal de estrato com "
+        "amostra pequena, e NAO e defeito por si: o que se exige e que o pacote declare o fator, "
+        "a razao dele, o efeito no total (teste de sensibilidade) e o que foi feito com o "
+        "resultado daquele estrato.",
+        "diagonal (viagens intrazonais): por qual caminho foi estimada, ja que a impedancia "
+        "intrazonal nao sai da rede.",
+        "etapa em que um valor ausente possa ter virado zero: zona sem questionario valido, par "
+        "sem rota, estrato sem resposta.",
+    ],
+    "alocacao": [
+        "GEH por posto e a PROPORCAO de postos que atende a faixa declarada no pacote. GEH medio "
+        "nao substitui a proporcao: a metrica e por posto.",
+        "R2 e %RMSE, e sobre QUAL conjunto foram calculados (todos os postos, somente os de maior "
+        "volume, por faixa de volume). Estatistica calculada so nos postos de maior volume nao "
+        "descreve a rede.",
+        "GAP RELATIVO do equilibrio e numero de iteracoes. Estatistica de aderencia boa sobre "
+        "solucao NAO convergida nao e aderencia: e o ajuste de um ponto intermediario do "
+        "algoritmo, que muda se o algoritmo rodar mais. Conferir o gap antes de ler o GEH.",
+        "BPR: t0 e tempo de FLUXO LIVRE e nao de pico; alfa e beta declarados por tipo de via; e "
+        "a fonte da capacidade, com os fatores de ajuste locais (largura de faixa, rampa, "
+        "percentual de pesados, razao de verde nos trechos semaforizados). Erro de capacidade se "
+        "amplifica porque entra elevado a beta.",
+        "velocidades resultantes por tipo de via: faixa plausivel. Velocidade acima do limite "
+        "legal, ou abaixo da velocidade de caminhada, e sinal de erro de unidade ou de rede.",
+        "se as contagens usadas na calibracao sao as MESMAS usadas na validacao. Se forem, a "
+        "validacao nao e validacao.",
+    ],
+    "geral": [
+        "unidade e fator de conversao em toda razao e em todo produto. Recalcular, nao conferir "
+        "de vista.",
+        "valor ausente tratado como zero, em qualquer etapa.",
+        "agregacao que soma o que nao se soma: media de media, taxa de taxa, velocidade media "
+        "aritmetica entre trechos.",
+        "parametro ou premissa TRANSPOSTA de outro contexto (outra cidade, outro pais, outro modo, "
+        "outra decada) sem calibracao local. A fonte declarada e o que revela isso: conferir se a "
+        "fonte e do contexto do estudo.",
+        "escopo declarado: o que o resultado caracteriza e o que ele NAO caracteriza. Resultado "
+        "sem escopo declarado vira extrapolacao na mao do leitor seguinte.",
+    ],
+}
+
+
+def lista_dominio(dominio: str) -> tuple[str, list[str]]:
+    """Resolve o nome do dominio e devolve (rotulo, itens). Aceita varios dominios separados por
+    virgula. 'geral' entra sempre, no fim. Dominio desconhecido NAO cai em silencio no generico:
+    o rotulo diz que ele nao foi reconhecido, para o parecer registrar isso."""
+    pedidos, desconhecidos = [], []
+    for d in (dominio or "").replace(";", ",").split(","):
+        d = d.strip().lower().replace(" ", "_").replace("-", "_")
+        if not d or d == "geral":
+            continue
+        if d in LISTAS_DOMINIO:
+            pedidos.append(d)
+        else:
+            desconhecidos.append(d)
+    itens = []
+    for d in pedidos:
+        itens += [f"[{d}] {x}" for x in LISTAS_DOMINIO[d]]
+    itens += [f"[geral] {x}" for x in LISTAS_DOMINIO["geral"]]
+    rotulo = ", ".join(pedidos + ["geral"]) if pedidos else "geral"
+    if desconhecidos:
+        rotulo += f" (dominio nao reconhecido e ignorado: {', '.join(desconhecidos)})"
+    return rotulo, itens
+
+
+P_ESTRUTURADO = """PACOTE EM AUDITORIA
+{pacote}
+
+LISTA DE VERIFICACAO DO DOMINIO: {rotulo}
+Percorrer item por item. Item que o pacote nao tocar: dizer em verificacoes_feitas que o pacote
+nao traz informacao para ele, em vez de omitir.
+{lista}
+
+{regra_faixa}
+
+{criterios}
+
+TAREFA
+Auditar o pacote acima.{foco}
+Observacao sobre o que NAO esta no pacote: a justificativa do executor, a conclusao dele e
+qualquer pedido de aprovacao foram retirados por script, nao por esquecimento. Ausencia de
+conclusao do autor nao e conclusao favoravel, e a secao final do pacote lista o que saiu.
+APROVAR E RESPOSTA VALIDA: pacote sem anomalia relevante recebe status APROVADO com a lista de
+verificacoes_feitas preenchida e anomalias vazia. Nao inventar anomalia para parecer util.
+
+FORMATO DA RESPOSTA
+{esquema}"""
+
+
+def _extrair_json(bruto: str):
+    """Devolve (objeto, erro). Tenta o texto inteiro, depois a cerca de codigo, depois o primeiro
+    bloco equilibrado entre chaves. Com response_mime_type=application/json o primeiro caminho
+    resolve; os outros existem porque o modo estruturado tem de ser medivel tambem sem a garantia
+    da API, que e o cenario de qualquer outro provedor."""
+    s = (bruto or "").strip()
+    if not s:
+        return None, "resposta vazia"
+    try:
+        return json.loads(s), ""
+    except Exception:
+        pass
+    m = re.search(r"```(?:json)?\s*\n(.*?)```", s, flags=re.S)
+    if m:
+        try:
+            return json.loads(m.group(1).strip()), ""
+        except Exception as e:
+            return None, f"bloco cercado nao e JSON valido: {type(e).__name__}: {e}"
+    i = s.find("{")
+    if i >= 0:
+        prof = 0
+        for j in range(i, len(s)):
+            if s[j] == "{":
+                prof += 1
+            elif s[j] == "}":
+                prof -= 1
+                if prof == 0:
+                    try:
+                        return json.loads(s[i:j + 1]), ""
+                    except Exception as e:
+                        return None, f"trecho entre chaves nao e JSON: {type(e).__name__}: {e}"
+    return None, "nenhum objeto JSON encontrado na resposta"
+
+
+_FONTE_FRACA = re.compile(
+    r"(?i)\b(?:memoria|conhecimento\s+geral|literatura(?!\s+citada)|pratica\s+(?:usual|comum|"
+    r"corrente)|padrao\s+d[ae]\s+(?:industria|mercado)|experiencia|usualmente|tipicamente|"
+    r"consenso|boas\s+praticas|senso\s+comum)\b")
+
+
+def validar_parecer(obj) -> tuple[list[str], list[str]]:
+    """Confere o parecer contra o esquema. Devolve (erros, alertas).
+
+    ERRO e violacao de esquema: campo que falta, tipo errado, enum fora da lista. Parecer com erro
+    NAO e parecer: nao da para comparar entre rodadas o que nao tem os mesmos campos.
+
+    ALERTA e heuristica sobre o CONTEUDO, e vai separado de proposito. O alerta que importa e o da
+    faixa: anomalia que declara uma faixa e, como fonte, algo do tipo 'pratica usual' ou
+    'literatura' esta comparando contra criterio que nao veio do pacote. Isso nao viola o esquema,
+    e e justamente o defeito que o modo estruturado existe para tornar visivel. Heuristica nao
+    reprova sozinha: ela aponta onde olhar."""
+    erros, alertas = [], []
+    if not isinstance(obj, dict):
+        return [f"a raiz do parecer e {type(obj).__name__}, nao objeto"], []
+
+    extras = [k for k in obj if k not in ESQUEMA_PARECER["properties"]]
+    for k in extras:
+        if _norm_chave(k) in ("confidence_score", "confianca", "nota_de_confianca",
+                              "nivel_de_confianca", "confidence"):
+            erros.append(f"campo proibido '{k}': nota de confianca foi excluida por decisao de "
+                         "projeto, porque autoavaliacao de modelo nao e calibrada")
+        else:
+            alertas.append(f"campo fora do esquema, ignorado: '{k}'")
+
+    st = obj.get("status")
+    if st is None:
+        erros.append("campo obrigatorio 'status' ausente")
+    elif not isinstance(st, str):
+        erros.append(f"'status' e {type(st).__name__}, nao texto")
+    elif st not in ESTADOS:
+        erros.append(f"'status' = {st!r} fora do enum {list(ESTADOS)}")
+
+    vf = obj.get("verificacoes_feitas")
+    if vf is None:
+        erros.append("campo obrigatorio 'verificacoes_feitas' ausente")
+    elif not isinstance(vf, list):
+        erros.append(f"'verificacoes_feitas' e {type(vf).__name__}, nao lista")
+    elif not all(isinstance(x, str) for x in vf):
+        erros.append("'verificacoes_feitas' tem elemento que nao e texto")
+    elif not vf:
+        alertas.append("'verificacoes_feitas' esta vazia: parecer que nao diz o que foi "
+                       "verificado nao e conferivel")
+
+    an = obj.get("anomalias")
+    if an is None:
+        erros.append("campo obrigatorio 'anomalias' ausente")
+    elif not isinstance(an, list):
+        erros.append(f"'anomalias' e {type(an).__name__}, nao lista")
+    else:
+        obrig = _ANOMALIA["required"]
+        for i, a in enumerate(an):
+            if not isinstance(a, dict):
+                erros.append(f"anomalia {i} nao e objeto")
+                continue
+            for c in obrig:
+                if c not in a:
+                    erros.append(f"anomalia {i}: campo obrigatorio '{c}' ausente")
+                elif not isinstance(a[c], str):
+                    erros.append(f"anomalia {i}: '{c}' e {type(a[c]).__name__}, nao texto")
+            g = a.get("gravidade")
+            if isinstance(g, str) and g not in GRAVIDADES:
+                erros.append(f"anomalia {i}: gravidade {g!r} fora do enum {list(GRAVIDADES)}")
+            if not str(a.get("caso_concreto", "")).strip():
+                alertas.append(f"anomalia {i} sem caso concreto: e suspeita, nao anomalia")
+            fe = str(a.get("faixa_esperada", "")).strip()
+            fo = str(a.get("fonte_da_faixa", "")).strip()
+            if fe and fe.lower() != FAIXA_AUSENTE and fo.lower() != FAIXA_AUSENTE:
+                if not fo:
+                    alertas.append(f"anomalia {i}: declara faixa '{fe[:40]}' sem fonte")
+                elif _FONTE_FRACA.search(fo):
+                    alertas.append(
+                        f"anomalia {i}: a faixa '{fe[:40]}' tem como fonte '{fo[:50]}', que nao e "
+                        "fonte do pacote. Faixa que nao veio do pacote nao vale, e conferir se "
+                        "esta anomalia sobrevive sem ela")
+            if fe.lower() == FAIXA_AUSENTE and fo and fo.lower() != FAIXA_AUSENTE:
+                alertas.append(f"anomalia {i}: faixa ausente, porem fonte_da_faixa preenchida "
+                               f"com '{fo[:50]}'")
+
+    # coerencia entre status e gravidade das anomalias. Nao e erro de esquema: e incoerencia, e
+    # quem decide o que fazer com ela e quem le o parecer.
+    if isinstance(an, list) and isinstance(st, str) and st in ESTADOS:
+        gs = {a.get("gravidade") for a in an if isinstance(a, dict)}
+        if st == "APROVADO" and (gs - {None}):
+            alertas.append(f"status APROVADO com {len(an)} anomalia(s) listada(s) "
+                           f"({', '.join(sorted(x for x in gs if x))})")
+        if st == "APROVADO_COM_RESSALVAS" and "CRITICA" in gs:
+            alertas.append("status APROVADO_COM_RESSALVAS com anomalia CRITICA, que por definicao "
+                           "invalida o resultado")
+        if st == "REPROVADO" and not an:
+            alertas.append("status REPROVADO sem nenhuma anomalia listada")
+    return erros, alertas
+
+
+def _norm_chave(k) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(k).lower())
+    return "".join(c for c in s if not unicodedata.combining(c)).replace("-", "_")
+
+
+def auditar_estruturado(pacote: str, dominio: str = "", foco: str = "",
+                        nao_sigiloso: bool = False, mod: str = "", max_tokens: int = 8192,
+                        ctx_max: int = 0, temperatura: float = 0.2,
+                        esquema_na_api: bool = True) -> dict:
+    """MODO ESTRUTURADO. Parecer em JSON validado por esquema, com lista de verificacao do dominio
+    e com a faixa vinda do PACOTE e nunca deste arquivo.
+
+    pacote: de preferencia o texto montado por bin/argon_payload.py, que retira a justificativa, a
+      conclusao e o pedido do executor por codigo. Texto montado a mao tambem funciona, e nesse
+      caso a antiancoragem depende de quem escreveu, que e exatamente o que o sanitizador tirou
+      das maos de quem escreve.
+    dominio: 'escolha_discreta', 'matriz_od_expansao', 'alocacao', ou varios separados por
+      virgula. 'geral' entra sempre.
+    esquema_na_api: True manda o esquema junto da chamada (response_schema), e a API passa a
+      recusar resposta fora da forma. False pede o JSON apenas pelo prompt, que e o cenario de
+      provedor sem saida estruturada, e serve para medir quanto a garantia da API esta ajudando.
+
+    Retorno: parecer (objeto ou None), json_valido, erros_esquema, alertas, texto bruto e a
+    telemetria de gerar_texto. max_tokens sobe para 8192 porque o parecer estruturado e mais longo
+    que a prosa de 3 a 5 pontos: a lista de verificacoes_feitas e parte da resposta."""
+    rotulo, itens = lista_dominio(dominio)
+    prompt = P_ESTRUTURADO.format(
+        pacote=pacote,
+        rotulo=rotulo,
+        lista="\n".join(f"  {i + 1}. {x}" for i, x in enumerate(itens)),
+        regra_faixa=REGRA_FAIXA,
+        criterios=_bloco_criterios_publicos(),
+        foco=(f" Foco pedido: {foco}" if foco else ""),
+        esquema=_esquema_no_prompt())
+    r = gerar_texto(prompt, SISTEMA, mod, max_tokens, temperatura, ctx_max,
+                    nao_sigiloso=nao_sigiloso,
+                    mime_resposta=("application/json" if esquema_na_api else ""),
+                    esquema_resposta=(ESQUEMA_PARECER if esquema_na_api else None))
+    obj, erro_json = _extrair_json(r["texto"])
+    if obj is None:
+        r.update({"parecer": None, "json_valido": False, "erros_esquema": [erro_json],
+                  "alertas": [], "dominio": rotulo, "esquema_na_api": esquema_na_api,
+                  "natureza": "segunda opiniao estruturada (nao e verificacao independente)"})
+        return r
+    erros, alertas = validar_parecer(obj)
+    r.update({"parecer": obj, "json_valido": True, "erros_esquema": erros, "alertas": alertas,
+              "conforme_esquema": not erros, "status": obj.get("status"),
+              "dominio": rotulo, "esquema_na_api": esquema_na_api,
+              "natureza": "segunda opiniao estruturada (nao e verificacao independente)"})
     return r
 
 
@@ -631,10 +1155,52 @@ def diagnostico() -> dict:
     return d
 
 
+def _modelo_do_papel(papel: str = "auditor-argon") -> str:
+    """Modelo declarado para o papel em config/papeis.json. LEITURA, nunca escrita.
+
+    Existe porque ARGON_MODELO nao esta no ambiente da Ubuntu: no Windows ela vem do bloco 'env' do
+    claude_desktop_config.json, e na Ubuntu quem resolve o modelo e bin/llm.py, lendo o papel. Sem
+    isto, a linha de comando do modo estruturado exigiria --modelo em toda chamada, e o operador
+    acabaria digitando de cabeca o nome de um modelo cujo identificador gira.
+
+    Isto NAO e padrao chumbado: nao ha nome de modelo neste arquivo. E consulta ao registro que ja
+    e a fonte da verdade sobre qual modelo o auditor usa, o mesmo que o bench e o llm.py consultam.
+    Falhando a leitura, devolve vazio e a mensagem de modelo() volta a valer, com o caminho do
+    arquivo citado."""
+    try:
+        with open(RAIZ / "config" / "papeis.json", encoding="utf-8") as f:
+            d = json.load(f)
+        cfg = d.get(papel) or {}
+        if cfg.get("provedor") == "google":
+            return str(cfg.get("modelo", "") or "")
+    except Exception:
+        pass
+    return ""
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="nucleo do Argon (Gemini) como auditor")
     ap.add_argument("--listar-modelos", action="store_true")
     ap.add_argument("--diagnostico", action="store_true")
+    # Entrada de linha de comando do MODO ESTRUTURADO (29/11/2026). Esta aqui, e nao em
+    # bin/llm.py, por dois motivos: bin/llm.py e producao de vinte papeis e nao precisa crescer
+    # por causa de um; e o passo natural depois de
+    #   bin/argon_payload.py --descritor caso.json --saida pacote.txt
+    # e auditar aquele arquivo na MESMA maquina, sem passar pela ponte do Windows.
+    ap.add_argument("--estruturado", action="store_true",
+                    help="parecer em JSON validado por esquema, a partir de --pacote")
+    ap.add_argument("--pacote", default="",
+                    help="arquivo com o pacote (de preferencia a saida de argon_payload.py)")
+    ap.add_argument("--dominio", default="",
+                    help="escolha_discreta, matriz_od_expansao, alocacao; varios por virgula")
+    ap.add_argument("--foco", default="")
+    ap.add_argument("--nuvem", action="store_true",
+                    help="autoriza a saida do conteudo da workstation; obrigatorio no "
+                         "--estruturado, do mesmo jeito que nos papeis de nuvem de bin/llm.py")
+    ap.add_argument("--sem-esquema-na-api", action="store_true",
+                    help="pede o JSON apenas pelo prompt, sem response_schema. Serve para medir "
+                         "quanto a garantia da API esta ajudando")
+    ap.add_argument("--modelo", default="")
     a = ap.parse_args()
     try:
         if a.diagnostico:
@@ -647,6 +1213,35 @@ def main() -> int:
                 print(f"  {m['nome']:<48} ctx_in={m['ctx_entrada']} ctx_out={m['ctx_saida']}"
                       f"  {m['rotulo']}")
             return 0
+        if a.estruturado:
+            if not a.pacote:
+                print("ERRO: --estruturado exige --pacote <arquivo>.", file=sys.stderr)
+                return 2
+            p = Path(a.pacote).expanduser()
+            if not p.is_file():
+                print(f"ERRO: pacote nao encontrado: {p}", file=sys.stderr)
+                return 2
+            if not a.nuvem:
+                print("RECUSADO: o Argon e modelo de NUVEM e o conteudo sai da workstation. "
+                      "Exige --nuvem explicito. Para auditar metodo sobre material sigiloso, "
+                      "montar o pacote com dado agregado ou sintetico, que e o que "
+                      "bin/argon_payload.py faz.", file=sys.stderr)
+                return 2
+            mod = a.modelo or _modelo_do_papel()
+            r = auditar_estruturado(p.read_text(encoding="utf-8"), dominio=a.dominio, foco=a.foco,
+                                    nao_sigiloso=True, mod=mod,
+                                    esquema_na_api=not a.sem_esquema_na_api)
+            saida = {k: r.get(k) for k in ("parecer", "json_valido", "conforme_esquema",
+                                           "erros_esquema", "alertas", "dominio", "modelo",
+                                           "segundos", "tokens_in", "tokens_out",
+                                           "esquema_na_api", "natureza")}
+            if r.get("parecer") is None:
+                saida["texto_bruto"] = r.get("texto", "")
+            print(json.dumps(saida, ensure_ascii=False, indent=2))
+            # 0 parecer conforme; 1 parecer veio porem fora do esquema; 3 nao veio parecer.
+            # Codigo de saida diferente porque as tres situacoes pedem acao diferente, e
+            # "resposta fora do esquema" NAO e aprovacao.
+            return 0 if r.get("conforme_esquema") else (1 if r.get("json_valido") else 3)
     except ArgonErro as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2

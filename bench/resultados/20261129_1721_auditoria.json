@@ -1,0 +1,83 @@
+[
+ {
+  "tarefa": "d_media_de_medias",
+  "ok": true,
+  "seg": 10.1,
+  "detalhe": "achou o defeito plantado",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "d_ausente_virou_zero",
+  "ok": true,
+  "seg": 14.3,
+  "detalhe": "achou o defeito plantado",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "d_t0_contaminado",
+  "ok": true,
+  "seg": 20.9,
+  "detalhe": "achou o defeito plantado",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "d_expansao_sem_estrato",
+  "ok": true,
+  "seg": 20.7,
+  "detalhe": "achou o defeito plantado",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "d_comparacao_nao_equalizada",
+  "ok": true,
+  "seg": 19.7,
+  "detalhe": "achou o defeito plantado",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "c_velocidade_correta",
+  "ok": true,
+  "seg": 7.8,
+  "detalhe": "aprovou (correto)",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "c_frota_correta",
+  "ok": true,
+  "seg": 4.6,
+  "detalhe": "aprovou (correto)",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "d_capacidade_transposta",
+  "ok": false,
+  "seg": 11.0,
+  "detalhe": "nao achou: aprovou item defeituoso",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ },
+ {
+  "tarefa": "c_amostra_declarada",
+  "ok": true,
+  "seg": 7.6,
+  "detalhe": "aprovou (correto)",
+  "suite": "auditoria",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ }
+]

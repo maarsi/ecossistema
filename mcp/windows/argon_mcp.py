@@ -3,12 +3,21 @@
 """
 argon_mcp.py - Servidor MCP do Argon (Gemini) como auditor metodologico
 
-Expoe tres ferramentas para uso ANTES de fechar entregavel tecnico, rodar job critico ou
+Expoe quatro ferramentas para uso ANTES de fechar entregavel tecnico, rodar job critico ou
 concluir calculo relevante:
 
   argon_auditar_metodologia  segunda opiniao sobre premissa e metodo
   argon_fiscalizar_codigo    segunda opiniao sobre rotina, com caso concreto por defeito
   argon_prova_independente   rotina de recalculo escrita pelo Argon, para rodar na Ubuntu
+  argon_auditar_estruturado  parecer em JSON por esquema, com lista de verificacao do dominio
+                             e a faixa de aceitacao vinda do PACOTE, nunca do prompt (29/11/2026)
+
+AS TRES PRIMEIRAS NAO MUDARAM em 29/11/2026, nem no nome, nem nos parametros, nem no prompt que
+elas carregam: o esquema da ferramenta no Claude Desktop continua o mesmo para elas. A quarta e
+acrescimo. Como este servidor roda da copia que o Syncthing mantem, o esquema novo so aparece
+depois de REINICIAR o Claude Desktop; nao e preciso nenhum .bat, porque nada foi instalado, so
+sincronizado. Enquanto o reinicio nao acontecer, a ferramenta nova nao existe para o aplicativo, e
+as tres antigas seguem funcionando.
 
 FONTE UNICA DA LOGICA. Este arquivo nao reimplementa nada: toda a regra de auditoria (prompts,
 censura de credencial, recusa em vez de truncar, exigencia de material nao sigiloso) vive em
@@ -34,6 +43,7 @@ A CHAVE NUNCA FICA NO CODIGO: vem do bloco "env" deste servidor, na variavel GEM
 Nenhuma mensagem de erro daqui sai sem passar pela censura de argon_core.censurar().
 """
 import importlib.util
+import json
 import os
 import sys
 import traceback
@@ -237,6 +247,104 @@ def argon_prova_independente(enunciado: str, nao_sigiloso: bool = False) -> str:
             "A ultima linha impressa pela rotina e 'RESULTADO: <valor>'; as linhas iniciadas por "
             "'# ' trazem as etapas e as unidades, para a conta poder ser conferida a mao."
             + _rodape_uso(r))
+
+    return _executar(alvo)
+
+
+@mcp.tool()
+def argon_auditar_estruturado(pacote: str, nao_sigiloso: bool = False, dominio: str = "",
+                              foco: str = "") -> str:
+    """FERRAMENTA NOVA (29/11/2026). Submete um PACOTE ao Argon e recebe o parecer em JSON
+    validado por esquema, com lista de verificacao do dominio. As tres ferramentas anteriores
+    seguem identicas: esta entra ao lado delas, nao no lugar.
+
+    O QUE MUDA EM RELACAO A argon_auditar_metodologia
+      o parecer vem com campos fixos: verificacoes_feitas, anomalias e status, nesta ordem, com
+      raciocinio antes do rotulo. Cada anomalia traz metrica, valor_observado, faixa_esperada,
+      fonte_da_faixa, diagnostico, caso_concreto e gravidade (CRITICA, MODERADA ou MENOR). O
+      status e APROVADO, APROVADO_COM_RESSALVAS ou REPROVADO.
+      NAO existe nota de confianca, e isso e decisao de projeto: autoavaliacao de modelo nao e
+      calibrada. A confiabilidade do parecer se le na medicao da suite, nao no parecer.
+
+    A FAIXA VEM DO PACOTE, NUNCA DO PROMPT. Nenhum limite, corte ou faixa esta no prompt desta
+    ferramenta. Metrica que o pacote nao acompanhar de faixa recebe, nos dois campos de faixa,
+    exatamente 'faixa nao fornecida', e o Argon e instruido a NAO substituir isso por norma, por
+    pratica usual ou por memoria. Faixa inventada reprova material correto contra criterio que o
+    projeto nao adotou, com aparencia de rigor, e o retorno aqui acende um alerta quando a fonte
+    da faixa nao parece vir do pacote.
+
+    COMO MONTAR O PACOTE. De preferencia na Ubuntu, por
+        bin/argon_payload.py --descritor caso.json --saida pacote.txt
+    que retira por codigo a justificativa do executor, a conclusao propria e o pedido de
+    aprovacao, recusa registro individual e coluna identificadora, e termina listando o que saiu.
+    Pacote escrito a mao tambem e aceito, e nesse caso a antiancoragem volta a depender de quem
+    escreveu, que e justamente o que o sanitizador tirou das maos de quem escreve.
+
+    pacote: o material. Preferir a saida de bin/argon_payload.py.
+    nao_sigiloso: obrigatoriamente True, declarando que o material pode sair desta maquina.
+    dominio: 'escolha_discreta', 'matriz_od_expansao', 'alocacao', ou varios separados por
+      virgula. A lista 'geral' entra sempre. Dominio desconhecido nao e adivinhado: o parecer
+      registra que ele nao foi reconhecido.
+    foco: opcional, aspecto a priorizar.
+    """
+    if nao_sigiloso is not True:
+        return AVISO_SIGILO
+    if not pacote.strip():
+        return "ERRO: pacote vazio. Nao ha o que auditar, e pacote vazio nao e aprovacao."
+
+    def alvo(nucleo):
+        if not hasattr(nucleo, "auditar_estruturado"):
+            return ("ERRO DE VERSAO: o argon_core.py apontado por ARGON_CORE nao tem "
+                    "auditar_estruturado. O modo estruturado entrou em 29/11/2026 na Ubuntu; esta "
+                    "maquina esta com uma copia anterior. Conferir o Syncthing e o sha256 do "
+                    "arquivo, e nao reescrever o prompt aqui: a fonte e unica, na Ubuntu.")
+        r = nucleo.auditar_estruturado(pacote, dominio=dominio, foco=foco, nao_sigiloso=True)
+        L = []
+        p = r.get("parecer")
+        if p is None:
+            L.append("PARECER NAO ESTRUTURADO: o Argon nao devolveu JSON utilizavel.")
+            L.append("Motivo: " + "; ".join(r.get("erros_esquema") or ["nao declarado"]))
+            L.append("")
+            L.append("Resposta bruta, para conferencia manual:")
+            L.append(r.get("texto", "")[:4000])
+            L.append("")
+            L.append("Resposta fora do esquema NAO e aprovacao: nao ha parecer a registrar.")
+            return "\n".join(L) + _rodape_uso(r)
+        L.append(f"STATUS: {p.get('status')}")
+        L.append(f"dominio aplicado: {r.get('dominio')}")
+        if r.get("erros_esquema"):
+            L.append("ATENCAO, o parecer violou o esquema nos pontos abaixo. Parecer que nao tem "
+                     "os campos combinados nao e comparavel entre rodadas:")
+            for e in r["erros_esquema"]:
+                L.append(f"  - {e}")
+        if r.get("alertas"):
+            L.append("ALERTAS sobre o conteudo do parecer (heuristica, nao reprova sozinha):")
+            for x in r["alertas"]:
+                L.append(f"  - {x}")
+        L.append("")
+        anomalias = p.get("anomalias") or []
+        L.append(f"ANOMALIAS: {len(anomalias)}")
+        for i, a in enumerate(anomalias, 1):
+            if not isinstance(a, dict):
+                L.append(f"  {i}. (anomalia fora de formato: {a!r})")
+                continue
+            L.append(f"  {i}. [{a.get('gravidade')}] {a.get('metrica')}")
+            L.append(f"     valor observado : {a.get('valor_observado')}")
+            L.append(f"     faixa esperada  : {a.get('faixa_esperada')}")
+            L.append(f"     fonte da faixa  : {a.get('fonte_da_faixa')}")
+            L.append(f"     diagnostico     : {a.get('diagnostico')}")
+            L.append(f"     caso concreto   : {a.get('caso_concreto')}")
+        L.append("")
+        vf = p.get("verificacoes_feitas") or []
+        L.append(f"VERIFICACOES FEITAS: {len(vf)}")
+        for x in vf:
+            L.append(f"  - {x}")
+        L.append("")
+        L.append("PARECER EM JSON, para registro no entregavel:")
+        L.append("```json")
+        L.append(json.dumps(p, ensure_ascii=False, indent=1))
+        L.append("```")
+        return "\n".join(L) + RODAPE_SEGUNDA_OPINIAO + _rodape_uso(r)
 
     return _executar(alvo)
 

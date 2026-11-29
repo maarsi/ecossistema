@@ -1,0 +1,20 @@
+[
+ {
+  "tarefa": "d_vot_unidade",
+  "seg": 18.5,
+  "status": "REPROVADO",
+  "json_valido": true,
+  "conforme_esquema": true,
+  "erros_esquema": 0,
+  "alertas": 0,
+  "anomalias": 3,
+  "anomalias_graves": 1,
+  "ok": true,
+  "ok_amplo": true,
+  "detalhe": "status=REPROVADO; achou o defeito plantado",
+  "modo": "estruturado",
+  "suite": "auditoria2e",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ }
+]

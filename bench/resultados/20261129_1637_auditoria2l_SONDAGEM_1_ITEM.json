@@ -1,0 +1,15 @@
+[
+ {
+  "tarefa": "d_vot_unidade",
+  "ok": true,
+  "ok_amplo": true,
+  "seg": 30.2,
+  "json_valido": null,
+  "conforme_esquema": null,
+  "detalhe": "achou o defeito plantado",
+  "modo": "lista",
+  "suite": "auditoria2l",
+  "modelo": "google:gemini-4-argon",
+  "pesos": "google/gemini-4-argon"
+ }
+]

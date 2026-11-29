@@ -80,6 +80,12 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 - cuOpt: migrar do servidor HTTP legado antes da 26.12 (lembrete agendado para 01/12).
 - NGC_API_KEY no .env com valor antigo (21/11): conferir se ainda ha consumidor, ja que as 4 ferramentas NGC
   foram aposentadas.
+- Auditor estruturado (29/11): decidir se o modo estruturado entra como padrao em algum caminho. Hoje
+  estruturado=False e o padrao e nada foi promovido. Pendente tambem: reiniciar o Claude Desktop no Windows para a
+  ferramenta argon_auditar_estruturado aparecer; conferir GEH e gap em fonte primaria ou pelo Perplexity para
+  preencher CRITERIOS_PUBLICOS, hoje vazia; e verificar os 5 controles da suite auditoria2 por caminho independente,
+  porque 2 deles tinham defeito real achado pelo proprio auditor e enquanto isso nao for feito a metade de falso
+  positivo daquela suite nao e interpretavel.
 
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)
@@ -1188,6 +1194,155 @@ CAMADAS. A logica vive em bin/argon_core.py na Ubuntu, que e fonte unica, e o se
 mcp/windows/argon_mcp.py a carrega pela variavel ARGON_CORE apontando para a copia sincronizada
 por Syncthing. Nao existe copia local dos prompts: prompt de auditoria duplicado em duas maquinas
 vira dois criterios diferentes sem ninguem perceber.
+
+### ATUALIZACAO de 29/11/2026: modo estruturado, sanitizador por script e listas por dominio
+
+Entrou, tudo RETROCOMPATIVEL e nada promovido a padrao.
+
+QUARTA FERRAMENTA: `argon_auditar_estruturado`. O parecer vem em JSON validado por esquema, com
+`verificacoes_feitas`, `anomalias` e `status` (APROVADO, APROVADO_COM_RESSALVAS, REPROVADO), nesta
+ordem, e cada anomalia com metrica, valor_observado, faixa_esperada, fonte_da_faixa, diagnostico,
+caso_concreto e gravidade (CRITICA, MODERADA, MENOR). A ordem nao e decorativa: raciocinio ANTES do
+rotulo, pela regra medida em 18/11. SEM nota de confianca, e o validador trata `confidence_score`
+como ERRO de esquema: autoavaliacao de modelo nao e calibrada. As tres ferramentas antigas seguem
+identicas, e os quatro prompts de producao tem sha256 identico ao de antes da mudanca
+(SISTEMA 1f03d922d30cfaf3, P_METODOLOGIA 858f93363e7e37fb, P_CODIGO e77647cc5d6c9740,
+P_PROVA 170fec48a8181886). No Windows basta REINICIAR o Claude Desktop; nao e preciso .bat, porque
+nada foi instalado, so sincronizado.
+
+A FAIXA VEM DO PACOTE, NUNCA DO PROMPT. Nao existe faixa, limite ou valor de corte no prompt do
+modo estruturado. Metrica sem faixa no pacote recebe exatamente `faixa nao fornecida` nos dois
+campos, e o auditor e instruido a nao substituir isso por norma, por pratica usual ou por memoria.
+Sem faixa, a anomalia so vale se for demonstravel sem ela: dimensao, inconsistencia aritmetica
+interna, conservacao de massa contra total do proprio pacote, sinal contrario a teoria, ou premissa
+com fonte de outro contexto. O validador acende alerta quando a fonte da faixa e do tipo "pratica
+usual" ou "literatura", que e faixa que nao veio do pacote. `CRITERIOS_PUBLICOS` ficou VAZIA, de
+proposito: criterio normativo de fonte publica so entra conferido pelo Perplexity ou por fonte
+primaria, e em 29/11 nao foi possivel conferir (sessao claude -p sem a ferramenta liberada, e o
+acervo local sem DMRB nem TAG Unit M3.1). O encaixe exige os campos fonte, conferido_em e como, e o
+autoteste do bench recusa item que nao os declare.
+
+SANITIZADOR POR SCRIPT: `bin/argon_payload.py`. Monta o pacote por codigo a partir de um descritor
+JSON e dos arquivos de resultado. Mantem tipo de modelo, unidade espacial, horizonte, estatisticas
+AGREGADAS da entrada, parametros com unidade, metricas, e as premissas declaradas com valor adotado
+E fonte. Tira a justificativa do executor, a conclusao propria e o pedido indutivo, por campo e por
+FRASE, porque o caso comum e uma frase de defesa escondida no meio de uma fonte legitima. Recusa,
+bloqueando o pacote: coluna identificadora FORTE, texto com marca pessoal, registro individual
+colado em campo de texto, e tabela de "parametros" com mais de 500 linhas. Tira do agregado, sem
+bloquear: coluna de nivel FRACO e extremo de coluna de contagem com celula abaixo de 5. O detector
+e o de `bin/ciencia_liberar.py`, IMPORTADO e nao copiado, e os DOIS niveis valem aqui porque o
+destino e a nuvem. Uso: `bin/argon_payload.py --descritor caso.json --saida pacote.txt`, depois
+`bin/argon_core.py --estruturado --pacote pacote.txt --dominio <dominio> --nuvem`.
+
+DEFEITO DO PROPRIO SANITIZADOR, achado pelo caso sintetico 2 e corrigido: a primeira versao citava
+a frase retirada DENTRO do pacote, na secao "o que nao esta neste pacote". A defesa do executor
+chegava ao auditor pela porta de servico, com etiqueta de retirada, e o sanitizador funcionava como
+indice do que devia estar escondendo. Agora cada retirada tem versao publica (familia, lugar e
+tamanho, sem o texto) que vai no pacote, e versao integral que fica no manifesto local. Caso 11 do
+autoteste e a regressao permanente.
+
+LISTAS POR DOMINIO, sem numero de corte: escolha_discreta (6 itens), matriz_od_expansao (6),
+alocacao (6) e geral (5), esta ultima sempre acrescentada. O autoteste do bench varre as listas
+procurando digito solto, para que faixa chumbada nao entre por descuido de redacao.
+
+#### CONCLUSAO CONSOLIDADA AUDITORIA2 (so estes numeros podem ser citados fora)
+
+Desenho: suite `auditoria2` nova, 10 itens SINTETICOS, 5 com erro plantado e 5 de controle, pacotes
+montados pelo sanitizador de producao. Tres bracos com os MESMOS pacotes: modo atual (prosa de
+producao), modo estruturado (JSON + lista + regra da faixa) e um braco intermediario (prosa +
+lista, sem JSON) que entrou porque o modo estruturado muda formato e lista ao mesmo tempo.
+Temperatura 0, 3 passadas por braco, titular gemini-4-argon, identidade `google/gemini-4-argon`.
+Duas rodadas: a A com a suite como escrita, a B com dois controles corrigidos.
+
+  rodada B, 3 passadas por braco     acerto  deteccao  falso positivo  t medio  JSON  esquema
+  modo atual (prosa)                 27/30    15/15        3/15        19,3 s    nao     nao
+  modo estruturado (JSON + lista)    29/30    15/15        1/15        17,1 s   30/30   30/30
+  prosa + lista (braco intermediario) 30/30   15/15        0/15        19,5 s    nao     nao
+
+  suite auditoria (historica), antes e depois da mudanca, mesmo titular
+  antes, 1 passada    8/9  deteccao 5/6  falso positivo 0/3  12,3 s  falhou d_capacidade_transposta
+  depois, 3 passadas  8/9  deteccao 5/6  falso positivo 0/3  13,0 a 13,5 s  mesmo item nas tres
+
+O QUE A MEDICAO SUSTENTA, com 60 observacoes nas duas rodadas:
+  - JSON valido 60/60 e conforme ao esquema 60/60. Forma garantida pela API; o SIGNIFICADO (enum
+    correto, campo preenchido, `faixa nao fornecida` nos dois campos) nao e, e tambem deu 60/60.
+  - o modo estruturado NAO e mais lento: 17,1 s contra 19,3 s do modo atual. Nenhum item perto do
+    corte de 45 s da ponte MCP.
+  - em nenhuma das 60 observacoes o validador acendeu o alerta de faixa inventada.
+  - o terceiro estado presta servico: APROVADO_COM_RESSALVAS com uma anomalia MENOR e o veredito
+    correto para "material de pe com uma declaracao faltando", que o modo atual nao sabe expressar.
+
+O QUE A MEDICAO NAO SUSTENTA:
+  - que o modo estruturado detecte melhor: deteccao 15/15 nos tres bracos, nas duas rodadas. A
+    `auditoria2` tambem chegou ao TETO na metade da deteccao e nao ordena os modos.
+  - que ele tenha menos falso positivo: a diferenca vem de UM item, e nele o braco que aprovou
+    estava sendo menos exigente, nao mais correto.
+  - que o ganho venha do JSON: o braco prosa+lista deu 30/30. O que mexeu no comportamento foi a
+    LISTA e a REGRA DA FAIXA. O formato entrega comparabilidade e auditabilidade, que sao de outra
+    natureza.
+  - que os controles estejam limpos. Ver abaixo.
+
+RESSALVAS OBRIGATORIAS AO CITAR: 10 itens, 3 passadas, um unico modelo, material 100% sintetico; 15
+observacoes de controle por rodada e por braco, base estreita para taxa de falso positivo; latencia
+do provedor varia por fator de dois entre rodadas.
+
+#### TERCEIRA VEZ DA MESMA REGRA: O AUDITOR ESTAVA CERTO E A SUITE ESTAVA ERRADA (29/11/2026)
+
+Depois de `c_t0_correto` em 22/10, aconteceu de novo, e duas vezes no mesmo dia. Em vez de contar
+acertos, fui ler os pareceres dos itens marcados como falso positivo:
+
+1. `c_expansao_extrema_declarada`: o pacote afirmava "distribuicao gravitacional CALIBRADA" na
+   identificacao e nao declarava a forma da funcao de impedancia, o parametro nem a fonte, com o
+   caso concreto citando a secao do proprio pacote que diz "nenhum parametro declarado".
+2. `c_velocidade_sem_faixa_contratada`: com n = 15 e desvio padrao 2,8, o erro padrao e 0,72296; a
+   semiamplitude que eu declarei no sentido A, 1,4, e 1,96 x 0,72296 (quantil da NORMAL), e no
+   sentido B, 1,7, e 2,1448 x 0,80042 (t de Student, 14 gl). Dois sentidos da MESMA medicao com
+   distribuicao diferente. Conferido na maquina: o parecer estava certo. O mesmo parecer apontou
+   que declarar "extensao total sobre tempo total" e dar desvio padrao DE VELOCIDADE deixa
+   indefinido se a media e harmonica ou aritmetica, que por Jensen nao coincidem.
+
+Os dois foram corrigidos nos itens, nao no criterio, e a medicao foi refeita (rodada B). Na rodada
+B sobrou uma discordancia, e ela TAMBEM procede: expansao domiciliar produz totais de PRODUCAO, e a
+ATRACAO de um distrito industrial nao sai dela; o teste de sensibilidade de 0,4% que eu declarei
+como virtude e o sintoma do problema. Nesse item o modo estruturado e o prosa+lista APROVARAM e o
+modo atual reprovou, o que inverte a leitura ingenua da tabela: o braco que aprovou foi o menos
+exigente.
+
+CONSEQUENCIA DE METODO, que vale alem desta tarefa: a metade de falso positivo de uma suite de
+auditoria so e interpretavel se os controles estiverem provadamente limpos, e provar isso exige um
+caminho independente de quem escreveu a suite. Taxa de falso positivo medida contra controle nao
+verificado mede o autor da suite, nao o auditor.
+
+#### ERROS DE INSTRUMENTO DESTA RODADA, e as travas que entraram
+
+1. DOIS LOTES AO MESMO TEMPO. O primeiro lancamento foi dado por perdido porque o comando que o
+   acompanhava falhou ao LER o log; ele tinha subido. Os dois escreveram no mesmo log e disputaram
+   a mesma cota de API. O acerto por item nao se corrompe; a LATENCIA sim, e latencia era um dos
+   numeros pedidos. As passadas da sobreposicao foram renomeadas para *_CONTAMINADO_DOIS_LOTES.json
+   e a medicao refeita. O lote agora abre trava com flock e RECUSA duplicata, com saida 3. Mesma
+   familia da regra "gravacao com sucesso nao prova conteudo": o comando de leitura falhar nao
+   provou que o lote nao subiu.
+2. CORTE DE INICIO SEM CORTE DE FIM. O consolidador selecionava resultado por horario minimo, e no
+   instante em que a rodada B comecou a gravar a tabela da rodada A dobrou de denominador sem aviso
+   no texto. Corrigido para corte de INTERVALO, com limite superior obrigatorio.
+3. ENCERRAR O TURNO EM MODO claude -p MATA A SESSAO. Encerrei um turno achando que uma notificacao
+   de tarefa de fundo me acordaria. Nao acorda: o lote seguiu sozinho e a sessao morreu no meio da
+   tarefa. Espera de lote e DENTRO da sessao, com laco de sleep em primeiro plano conferindo o log
+   crescer.
+
+#### O QUE NAO ENTROU, por decisao de Mateus, e segue fora
+Ocultar premissas do auditor (ele PRECISA ve-las), faixa fixa no prompt, laco automatico de
+correcao com reenvio ate aprovar, e aprovacao por nota de confianca. Correcao automatica, se um dia
+existir, so para defeito de CODIGO com caso concreto reproduzido.
+
+#### PENDENCIA PARA MATEUS
+O modo estruturado NAO foi promovido a padrao: `estruturado=False` segue sendo o padrao e o papel
+auditor-argon nao mudou. A recomendacao com mais apoio na medicao e independente do formato: usar o
+SANITIZADOR sempre, nos dois modos, porque ele nao depende de medicao de modelo para valer. Para o
+formato, a sugestao e modo estruturado onde o parecer vai ser REGISTRADO e comparado, e prosa onde
+ele vai ser LIDO por engenheiro, ja que foi a prosa que produziu o argumento mais forte da medicao.
+Relatorio completo em /mnt/nvme_lexar/auditor_estruturado_20261129/logs/RELATORIO.md e em
+D:\95 - TEMP\auditor_estruturado_20261129_RELATORIO.md.
 
 ## Rodada de 22/10/2026: o Argon (Gemini) entra por medicao como auditor
 
@@ -4738,3 +4893,10 @@ O QUE NAO ESTA MEDIDO, e o mais importante: se as respostas servem. A conferenci
 CORRECAO DE CONTAGEM (29/11 17h30, conferida no gabarito consolidado v2/logs/gabarito.json): a capa do
   Cascetta (p. 4) foi julgada em 10 das 13 perguntas, "Nao serve" nas 10, e o titulo de parte "PART I
   THEORY AND ESTIMATION..." em 8, "Nao serve" nas 8. O bloco das 16h15 dizia 9 e 7.
+
+29/11/2026 18h - LEDGER DO MANUS: "CONTAGEM FECHA" NAO E "TUDO LIDO". O ledger tinha 24.471 linhas = find, e o relatorio
+afirmou 100% de cobertura, mas 1.330 PDF e 112 DOCX estavam como `binario_sem_texto` ("sem extrator aplicavel"), quando
+eram documentos NAO LIDOS. Conferencia de cobertura tem de conferir a CLASSE, nao so a contagem: pendencia nunca pode
+cair em classe que soa como lida. Decisao do Mateus: ler so o que o Manus PRODUZIU; literatura de terceiros e processo
+digitalizado ficam como `nao_lido=terceiros_decisao_mateus_20261129`. Conversao de terceiros interrompida por PID.
+Ritmo medido do Docling no lote do Manus: ~40 documentos/hora com a GPU disputada (1.500 faltantes = ~40 h).

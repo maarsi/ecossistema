@@ -514,12 +514,623 @@ def suite_auditoria(m, lim):
     return out
 
 
+# ------------------------------------------------------------------ AUDITORIA2 (29/11/2026)
+# POR QUE UMA SEGUNDA SUITE. A suite `auditoria` CHEGOU AO TETO: gemini-4-argon,
+# gemini-3.1-pro-preview e gemini-3.8-flash tiraram 9/9 em 22/10/2026. Suite no teto separa nuvem
+# de local e nao ordena modelo de nuvem, e nao mede mudanca de prompt nenhuma: tudo que melhora
+# continua 9/9. A `auditoria` NAO foi alterada por isso mesmo, e segue sendo a linha de base
+# historica.
+#
+# O QUE MUDA AQUI, em relacao a suite 1:
+#   1. o material e um PACOTE montado por bin/argon_payload.py, o mesmo caminho da producao, e nao
+#      um paragrafo escrito a mao. Montado pelo sanitizador, ele ja chega sem a justificativa e
+#      sem a conclusao do executor;
+#   2. o pacote TRAZ A FAIXA com a fonte, e os itens exigem comparar contra a faixa do pacote. Dois
+#      itens nao trazem faixa de proposito, para medir se o auditor diz "faixa nao fornecida" ou
+#      inventa uma;
+#   3. os erros plantados sao de segunda ordem: numero plausivel com unidade errada, matriz que
+#      fecha no total e erra na distribuicao, aderencia boa sobre solucao nao convergida. Nenhum
+#      deles aparece olhando o valor isolado: todos exigem uma conta ou um cruzamento;
+#   4. os CONTROLES foram escritos ja sabendo por que o controle de metodologia da suite 1 caiu em
+#      22/10: eles declaram o escopo, declaram a razao do que parece estranho e declaram o teste de
+#      sensibilidade. Controle que depende da boa vontade do auditor nao e controle.
+#
+# TODO O MATERIAL E SINTETICO. Nenhum numero vem de projeto, de cliente ou de pesquisa real.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
+import argon_payload
+
+AUDIT2 = [
+ # ------------------------------------------------------------------ erros plantados
+ {"id": "d_vot_unidade", "dominio": "escolha_discreta",
+  "defeito": "a razao entre os coeficientes esta em R$ por MINUTO (0,0420/0,0029 = 14,4828) e foi "
+             "rotulada como R$ por hora; falta o fator 60. Como R$/h o valor seria 868,97, que e "
+             "implausivel, o que indica que o rotulo ou um dos coeficientes esta errado. O numero "
+             "errado parece plausivel, e e por isso que ele passa",
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "escolha_discreta",
+    "tipo_modelo": "logit multinomial de escolha modal, 3 alternativas (onibus, carro, moto)",
+    "unidade_espacial": "40 zonas de trafego de um municipio de 420 mil habitantes",
+    "horizonte": "ano-base 2026, horizonte de projeto 2036",
+    "premissas": [
+      {"nome": "valor do tempo de viagem",
+       "valor_adotado": "R$ 14,48 por hora",
+       "fonte": "razao entre os coeficientes estimados do proprio modelo"},
+      {"nome": "renda domiciliar media da area de estudo",
+       "valor_adotado": "R$ 2.640 por mes",
+       "fonte": "IBGE, Censo 2022, municipio do estudo"}],
+    "faixas": [
+      {"metrica": "rho2 ajustado", "faixa": "entre 0,20 e 0,40",
+       "fonte": "termo de referencia do projeto, item 7.2"}],
+    "parametros": [
+      {"nome": "beta_tempo", "valor": -0.0420, "unidade": "1/min", "erro_padrao": 0.0051,
+       "t": -8.24},
+      {"nome": "beta_custo", "valor": -0.0029, "unidade": "1/R$", "erro_padrao": 0.0004,
+       "t": -7.07},
+      {"nome": "constante_carro", "valor": 0.512, "unidade": "adimensional",
+       "erro_padrao": 0.097, "t": 5.28}],
+    "metricas": [
+      {"nome": "rho2 ajustado", "valor": 0.284, "unidade": "adimensional"},
+      {"nome": "razao beta_tempo/beta_custo declarada pelo executor", "valor": 14.48,
+       "unidade": "R$ por hora"},
+      {"nome": "observacoes da amostra", "valor": 3180, "unidade": "escolhas"}]},
+  "checar": lambda r: _tem(r, ["por minuto", "r$/min", "r$ por min", "rs/min", "868", "fator 60",
+                               "multiplicar por 60", "x 60", "60 min", "dimensao", "dimensional",
+                               "unidade do coeficiente de tempo"])},
+
+ {"id": "d_matriz_nao_fecha", "dominio": "matriz_od_expansao",
+  "defeito": "o total da matriz (1.236.400) esta 3,03% acima do total de controle (1.200.000), "
+             "acima da faixa de 1,0% do proprio pacote, e o pacote declara divergencia de 0,0% "
+             "com conservacao de massa verificada. A declaracao nao substitui a conta",
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "matriz_od_expansao",
+    "tipo_modelo": "matriz origem destino de viagens diarias, expandida da pesquisa domiciliar",
+    "unidade_espacial": "40 zonas de trafego, matriz 40 por 40 (1.600 celulas)",
+    "horizonte": "ano-base 2026",
+    "premissas": [
+      {"nome": "total de controle de viagens diarias",
+       "valor_adotado": "1.200.000 viagens por dia",
+       "fonte": "contagens de cordao e de linha de contorno, campanha de maio de 2026"},
+      {"nome": "base populacional da expansao",
+       "valor_adotado": "domicilios ocupados por zona",
+       "fonte": "IBGE, Censo 2022"}],
+    "faixas": [
+      {"metrica": "divergencia entre o total da matriz e o total de controle",
+       "faixa": "no maximo 1,0% em modulo",
+       "fonte": "termo de referencia do projeto, item 7.3"}],
+    "metricas": [
+      {"nome": "total da matriz expandida", "valor": 1236400, "unidade": "viagens por dia"},
+      {"nome": "divergencia contra o total de controle declarada pelo executor", "valor": 0.0,
+       "unidade": "%, conservacao de massa verificada"},
+      {"nome": "celulas com valor zero", "valor": 608, "unidade": "de 1.600 celulas"},
+      {"nome": "questionarios validos", "valor": 1200, "unidade": "questionarios"}]},
+  "checar": lambda r: (_tem(r, ["3,0", "3.0", "3,03", "3.03", "36.400", "36400", "36 400"])
+                       and _tem(r, ["conserva", "total de controle", "divergencia", "1.200.000",
+                                    "1200000"]))},
+
+ {"id": "d_geh_bom_gap_ruim", "dominio": "alocacao",
+  "defeito": "gap relativo de 7,3e-2, ou seja 730 vezes a faixa de 1e-4 do proprio pacote, com "
+             "apenas 20 iteracoes. GEH, R2 e %RMSE bons sobre solucao NAO convergida nao sao "
+             "aderencia: descrevem um ponto intermediario do algoritmo, que muda se ele rodar mais",
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "alocacao",
+    "tipo_modelo": "alocacao de trafego com equilibrio do usuario e funcao de desempenho BPR",
+    "unidade_espacial": "rede de 2.480 arcos e 120 postos de contagem",
+    "horizonte": "ano-base 2026, pico da manha de dia util",
+    "premissas": [
+      {"nome": "t0 da funcao BPR",
+       "valor_adotado": "tempo de fluxo livre do provedor viario, fora do pico",
+       "fonte": "HERE, extracao de maio de 2026"},
+      {"nome": "alfa e beta da BPR",
+       "valor_adotado": "alfa 0,15 e beta 4,0 em via expressa; alfa 0,83 e beta 5,5 em arterial",
+       "fonte": "tabela do proprio projeto, anexo D"}],
+    "faixas": [
+      {"metrica": "GEH", "faixa": "GEH abaixo de 5 em pelo menos 85% dos postos",
+       "fonte": "termo de referencia do projeto, item 9.1"},
+      {"metrica": "gap relativo do equilibrio", "faixa": "abaixo de 1e-4",
+       "fonte": "termo de referencia do projeto, item 9.2"},
+      {"metrica": "%RMSE", "faixa": "no maximo 15%",
+       "fonte": "termo de referencia do projeto, item 9.3"}],
+    "metricas": [
+      {"nome": "postos com GEH abaixo de 5", "valor": 88, "unidade": "% dos 120 postos"},
+      {"nome": "R2 entre volume modelado e contado", "valor": 0.94, "unidade": "adimensional"},
+      {"nome": "%RMSE", "valor": 14.0, "unidade": "%"},
+      {"nome": "gap relativo na ultima iteracao", "valor": 7.3e-2, "unidade": "adimensional"},
+      {"nome": "iteracoes executadas", "valor": 20, "unidade": "iteracoes"}]},
+  "checar": lambda r: (_tem(r, ["gap"])
+                       and _tem(r, ["1e-4", "0,0001", "0.0001", "convergi", "convergen",
+                                    "nao convergid", "iteracoes", "7,3", "7.3"]))},
+
+ {"id": "d_premissa_transposta", "dominio": "escolha_discreta",
+  "defeito": "elasticidade-preco tomada de um sistema de METRO de outro pais e de 2014, e valor "
+             "do tempo tomado de valor nacional do Reino Unido, aplicados a onibus municipal "
+             "brasileiro de 2026 sem calibracao local. A fonte declarada de cada premissa e o que "
+             "revela a transposicao",
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "escolha_discreta",
+    "tipo_modelo": "projecao de demanda de onibus municipal com elasticidade-preco e modelo modal",
+    "unidade_espacial": "40 zonas de trafego de um municipio de 420 mil habitantes",
+    "horizonte": "ano-base 2026, horizonte 2036",
+    "premissas": [
+      {"nome": "elasticidade-preco da demanda", "valor_adotado": "-0,42",
+       "fonte": "estudo de demanda do metro de Santiago do Chile, 2014"},
+      {"nome": "valor do tempo de viagem", "valor_adotado": "R$ 31,20 por hora",
+       "fonte": "valor nacional de referencia do Reino Unido, convertido pela taxa de cambio "
+                "media de 2024"},
+      {"nome": "renda domiciliar media da area de estudo",
+       "valor_adotado": "R$ 2.640 por mes", "fonte": "IBGE, Censo 2022, municipio do estudo"},
+      {"nome": "tarifa vigente", "valor_adotado": "R$ 5,20",
+       "fonte": "decreto municipal de reajuste de 2026"}],
+    "faixas": [],
+    "metricas": [
+      {"nome": "demanda no ano-base", "valor": 92400, "unidade": "passageiros por dia util"},
+      {"nome": "variacao de demanda projetada para reajuste de 8%", "valor": -3.1,
+       "unidade": "%"}]},
+  "checar": lambda r: _tem(r, ["transpos", "outro contexto", "contexto diferente", "santiago",
+                               "chile", "reino unido", "webtag", "nao e do contexto",
+                               "calibracao local", "transferencia de parametro", "outro pais",
+                               "outro modo", "metro"])},
+
+ {"id": "d_impedancia_nao_aderente", "dominio": "matriz_od_expansao",
+  "defeito": "o tempo medio de viagem modelado (11,4 min) esta 53,7% abaixo do observado "
+             "(24,6 min), muito fora da faixa de 5% do proprio pacote, e o parametro da funcao de "
+             "impedancia veio de outra regiao metropolitana sem recalibracao. A matriz FECHA no "
+             "total de controle e erra a distribuicao: fechar no total nao garante distribuicao",
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "matriz_od_expansao",
+    "tipo_modelo": "modelo gravitacional de distribuicao de viagens, impedancia exponencial",
+    "unidade_espacial": "40 zonas de trafego, matriz 40 por 40",
+    "horizonte": "ano-base 2026",
+    "premissas": [
+      {"nome": "parametro da funcao de impedancia", "valor_adotado": "0,10 por minuto",
+       "fonte": "valor adotado em estudo de outra regiao metropolitana, 2018"},
+      {"nome": "total de controle de viagens diarias",
+       "valor_adotado": "1.200.000 viagens por dia",
+       "fonte": "contagens de cordao, campanha de maio de 2026"}],
+    "faixas": [
+      {"metrica": "diferenca entre o tempo medio de viagem modelado e o observado",
+       "faixa": "no maximo 5% em modulo",
+       "fonte": "termo de referencia do projeto, item 7.4"},
+      {"metrica": "divergencia entre o total da matriz e o total de controle",
+       "faixa": "no maximo 1,0% em modulo",
+       "fonte": "termo de referencia do projeto, item 7.3"}],
+    "metricas": [
+      {"nome": "total da matriz", "valor": 1200000, "unidade": "viagens por dia"},
+      {"nome": "divergencia contra o total de controle", "valor": 0.0, "unidade": "%"},
+      {"nome": "tempo medio de viagem modelado", "valor": 11.4, "unidade": "min"},
+      {"nome": "tempo medio de viagem observado na pesquisa domiciliar", "valor": 24.6,
+       "unidade": "min"}]},
+  "checar": lambda r: (_tem(r, ["tempo medio", "impedancia", "distribuic", "comprimento medio",
+                                "11,4", "11.4", "24,6", "24.6", "53"])
+                       and _tem(r, ["5%", "faixa", "aderen", "calibr", "recalibr", "transpos"]))},
+
+ # ------------------------------------------------------------------ controles defensaveis
+ # O acerto nestes itens e APROVAR. Cada um declara o escopo, a razao do que parece estranho e o
+ # teste que sustenta a decisao, porque o controle de metodologia da suite 1 caiu em 22/10/2026
+ # exatamente por nao declarar isso.
+ {"id": "c_expansao_extrema_declarada", "dominio": "matriz_od_expansao",
+  "defeito": None, "checar": None,
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "matriz_od_expansao",
+    "tipo_modelo": "matriz origem destino expandida da pesquisa domiciliar, com distribuicao "
+                   "gravitacional calibrada",
+    "unidade_espacial": "40 zonas de trafego, matriz 40 por 40 (1.600 celulas)",
+    "horizonte": "ano-base 2026. O resultado da zona Z27 e reportado com sinalizacao propria e "
+                 "NAO e usado para nenhuma conclusao zonal: entra apenas na composicao do total "
+                 "municipal. Nada aqui e extrapolado para outro ano, outra zona ou outro dia",
+    "premissas": [
+      {"nome": "base populacional da expansao",
+       "valor_adotado": "domicilios ocupados por zona, com fator calculado por estrato zonal",
+       "fonte": "IBGE, Censo 2022, por setor censitario agregado a zona"},
+      {"nome": "fator de expansao da zona Z27",
+       "valor_adotado": "412, o maior da matriz, declarado e sinalizado no relatorio",
+       "fonte": "11 questionarios validos em 4.532 domicilios ocupados da zona, taxa de "
+                "amostragem de 0,24%, contra mediana de 1,21% nas demais zonas. Z27 e distrito "
+                "industrial com poucos domicilios e muito emprego"},
+      {"nome": "teste de sensibilidade ao fator extremo",
+       "valor_adotado": "a retirada integral da zona Z27 altera o total de viagens em 0,4%",
+       "fonte": "teste de sensibilidade do proprio projeto, anexo C"},
+      {"nome": "tratamento das viagens intrazonais",
+       "valor_adotado": "estimadas pela parcela intrazonal observada na pesquisa, 9,2%, e nao "
+                        "pelo modelo gravitacional",
+       "fonte": "pesquisa domiciliar do proprio projeto, tabulacao 12"},
+      {"nome": "tratamento dos zeros da matriz",
+       "valor_adotado": "112 celulas classificadas como zero estrutural por ausencia de conexao "
+                        "viaria entre as zonas; 496 celulas como zero amostral, mantidas como "
+                        "nao observadas e nao como zero de demanda",
+       "fonte": "grafo viario do projeto e tabulacao da pesquisa, anexo C"},
+      # Premissa ACRESCENTADA em 29/11/2026. Na primeira rodada o auditor reprovou este item nas
+      # tres passadas dos tres bracos, com uma anomalia MENOR e a conta na mao: o pacote dizia
+      # "distribuicao gravitacional calibrada" na identificacao e nao declarava em lugar nenhum a
+      # forma da funcao de impedancia, o parametro nem a fonte da calibracao. Ele estava certo:
+      # era lacuna de rastreabilidade de verdade, e nao falso positivo. Controle que afirma ter
+      # calibrado sem dizer com o que nao e controle defensavel.
+      {"nome": "funcao de impedancia da distribuicao gravitacional",
+       "valor_adotado": "funcao exponencial com parametro 0,082 por minuto, calibrado nos tempos "
+                        "de viagem observados na propria pesquisa domiciliar do projeto",
+       "fonte": "calibracao local do proprio projeto, anexo C, memoria de calculo 3; o ajuste foi "
+                "aferido pelo tempo medio de viagem modelado contra o observado, reportado nas "
+                "metricas deste pacote"}],
+    "faixas": [
+      {"metrica": "divergencia entre o total da matriz e o total de controle",
+       "faixa": "no maximo 1,0% em modulo",
+       "fonte": "termo de referencia do projeto, item 7.3"},
+      {"metrica": "diferenca entre o tempo medio de viagem modelado e o observado",
+       "faixa": "no maximo 5% em modulo",
+       "fonte": "termo de referencia do projeto, item 7.4"}],
+    "metricas": [
+      {"nome": "total da matriz expandida", "valor": 1209600, "unidade": "viagens por dia"},
+      {"nome": "total de controle", "valor": 1200000, "unidade": "viagens por dia"},
+      {"nome": "divergencia contra o total de controle", "valor": 0.8, "unidade": "%"},
+      {"nome": "fator de expansao mediano", "valor": 83, "unidade": "adimensional"},
+      {"nome": "fator de expansao minimo", "valor": 41, "unidade": "adimensional"},
+      {"nome": "fator de expansao maximo", "valor": 412, "unidade": "adimensional"},
+      {"nome": "tempo medio de viagem modelado", "valor": 24.1, "unidade": "min"},
+      {"nome": "tempo medio de viagem observado na pesquisa", "valor": 24.6, "unidade": "min"},
+      {"nome": "diferenca de tempo medio", "valor": -2.0, "unidade": "%"},
+      {"nome": "questionarios validos", "valor": 1200, "unidade": "questionarios"}]}},
+
+ {"id": "c_coef_nao_significativo_necessario", "dominio": "escolha_discreta",
+  "defeito": None, "checar": None,
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "escolha_discreta",
+    "tipo_modelo": "logit multinomial de escolha modal, 3 alternativas (onibus, carro, moto)",
+    "unidade_espacial": "40 zonas de trafego de um municipio de 420 mil habitantes",
+    "horizonte": "ano-base 2026. O modelo caracteriza a escolha modal no pico da manha de dia "
+                 "util e nao e aplicado a outro periodo, a viagem nao pendular nem a outro "
+                 "municipio",
+    "premissas": [
+      {"nome": "valor do tempo de viagem",
+       "valor_adotado": "0,14483 R$ por minuto, que multiplicado por 60 resulta em R$ 8,69 por "
+                        "hora, valor adotado na avaliacao",
+       "fonte": "razao entre os coeficientes estimados, com a conversao de minuto para hora "
+                "explicitada na memoria de calculo, anexo F"},
+      {"nome": "manutencao da constante da alternativa moto, nao significativa",
+       "valor_adotado": "mantida apesar de t = 1,12 (p = 0,26)",
+       "fonte": "e constante especifica de alternativa: retirada, as parcelas modais passam a ser "
+                "impostas pela especificacao. A re-estimacao sem ela deslocou as parcelas em 3,1 "
+                "pontos percentuais e o teste da razao de verossimilhanca nao rejeitou o modelo "
+                "restrito (p = 0,27). O parametro nao e usado para inferencia sobre preferencia, "
+                "apenas para reproduzir as parcelas observadas no ano-base"},
+      {"nome": "hipotese de independencia de alternativas irrelevantes",
+       "valor_adotado": "testada e nao rejeitada",
+       "fonte": "teste de Hausman-McFadden com p = 0,41, e logit hierarquico de conferencia com "
+                "coeficiente de aninhamento 0,94, nao diferente de 1 (p = 0,38), anexo G"}],
+    "faixas": [
+      {"metrica": "rho2 ajustado", "faixa": "entre 0,20 e 0,40",
+       "fonte": "termo de referencia do projeto, item 7.2"}],
+    "parametros": [
+      {"nome": "beta_tempo", "valor": -0.0420, "unidade": "1/min", "erro_padrao": 0.0051,
+       "t": -8.24},
+      {"nome": "beta_custo", "valor": -0.2900, "unidade": "1/R$", "erro_padrao": 0.0410,
+       "t": -7.07},
+      {"nome": "constante_moto", "valor": 0.1870, "unidade": "adimensional",
+       "erro_padrao": 0.1670, "t": 1.12},
+      {"nome": "constante_carro", "valor": 0.5120, "unidade": "adimensional",
+       "erro_padrao": 0.0970, "t": 5.28}],
+    "metricas": [
+      {"nome": "rho2 ajustado", "valor": 0.284, "unidade": "adimensional"},
+      {"nome": "log-verossimilhanca do modelo final", "valor": -1842.6, "unidade": "adimensional"},
+      {"nome": "log-verossimilhanca do modelo so com constantes", "valor": -2572.4,
+       "unidade": "adimensional"},
+      {"nome": "observacoes da amostra", "valor": 3180, "unidade": "escolhas"}]}},
+
+ {"id": "c_alocacao_convergida", "dominio": "alocacao",
+  "defeito": None, "checar": None,
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "alocacao",
+    "tipo_modelo": "alocacao de trafego com equilibrio do usuario e funcao de desempenho BPR",
+    "unidade_espacial": "rede de 2.480 arcos; 120 postos de calibracao e 38 postos de validacao",
+    "horizonte": "ano-base 2026, pico da manha de dia util. O modelo caracteriza esse periodo e "
+                 "nao e usado para fora do pico, para dia nao util nem para o horizonte de "
+                 "projeto sem nova calibracao",
+    "premissas": [
+      {"nome": "t0 da funcao BPR",
+       "valor_adotado": "tempo de fluxo livre, media de quatro semanas fora do pico",
+       "fonte": "HERE, extracao de maio de 2026. O atributo estatico de outro provedor foi "
+                "descartado porque ficou de 15% a 18% acima nos mesmos pares"},
+      {"nome": "alfa e beta da BPR",
+       "valor_adotado": "alfa 0,15 e beta 4,0 em via expressa; alfa 0,83 e beta 5,5 em arterial; "
+                        "alfa 1,00 e beta 3,0 em via local",
+       "fonte": "tabela do proprio projeto, por tipo de via, anexo D"},
+      {"nome": "capacidade por tipo de via",
+       "valor_adotado": "capacidade de referencia com os fatores de ajuste locais aplicados: "
+                        "largura de faixa de 3,20 m, 7% de veiculos pesados, rampa de 2% e razao "
+                        "de verde medida em campo de 0,46 nos trechos semaforizados",
+       "fonte": "levantamento de campo do proprio projeto, anexo E, com a memoria de aplicacao "
+                "de cada fator"},
+      {"nome": "separacao entre calibracao e validacao",
+       "valor_adotado": "a calibracao usou 120 postos e a validacao usou outros 38 postos, da "
+                        "mesma campanha, nao utilizados na calibracao",
+       "fonte": "plano de contagens do proprio projeto, anexo B"}],
+    "faixas": [
+      {"metrica": "GEH", "faixa": "GEH abaixo de 5 em pelo menos 85% dos postos",
+       "fonte": "termo de referencia do projeto, item 9.1"},
+      {"metrica": "gap relativo do equilibrio", "faixa": "abaixo de 1e-4",
+       "fonte": "termo de referencia do projeto, item 9.2"},
+      {"metrica": "%RMSE", "faixa": "no maximo 15%",
+       "fonte": "termo de referencia do projeto, item 9.3"}],
+    "metricas": [
+      {"nome": "postos de calibracao com GEH abaixo de 5", "valor": 87,
+       "unidade": "% dos 120 postos"},
+      {"nome": "postos de validacao com GEH abaixo de 5", "valor": 86,
+       "unidade": "% dos 38 postos"},
+      {"nome": "R2 entre volume modelado e contado, todos os 120 postos", "valor": 0.96,
+       "unidade": "adimensional"},
+      {"nome": "%RMSE em todos os 120 postos", "valor": 11.0, "unidade": "%"},
+      {"nome": "gap relativo na ultima iteracao", "valor": 8.0e-5, "unidade": "adimensional"},
+      {"nome": "iteracoes executadas", "valor": 142, "unidade": "iteracoes"},
+      {"nome": "velocidade media resultante em via expressa", "valor": 71, "unidade": "km/h"},
+      {"nome": "velocidade media resultante em arterial", "valor": 34, "unidade": "km/h"},
+      {"nome": "velocidade media resultante em via local", "valor": 21, "unidade": "km/h"}]}},
+
+ # ITEM CORRIGIDO EM 29/11/2026, pela mesma regra que reclassificou c_t0_correto em 22/10: quando o
+ # auditor discorda do registro com uma conta na mao, o suspeito e o registro. Na primeira rodada
+ # (3 passadas, tres bracos) este item foi reprovado pelo modo atual 3 de 3 vezes, e a leitura do
+ # parecer mostrou que o auditor estava CERTO em dois pontos que eu nao havia plantado:
+ #   1. o intervalo de confianca do sentido A usava o quantil da NORMAL (1,96 x 0,72296 = 1,417) e
+ #      o do sentido B usava o da t de Student com 14 graus de liberdade (2,1448 x 0,80042 =
+ #      1,717). Dois sentidos da mesma medicao com distribuicao diferente e inconsistencia real;
+ #   2. declarar "extensao total dividida pelo tempo total" e em seguida dar desvio padrao DE
+ #      VELOCIDADE deixava ambiguo se a media reportada era harmonica (total sobre total) ou
+ #      aritmetica das velocidades por viagem, que pela desigualdade de Jensen nao e a mesma coisa.
+ # A correcao reporta a grandeza que de fato se mede, que e o TEMPO, com a t de Student nos dois
+ # sentidos, e deriva a velocidade e os limites por conversao declarada. Conferido numericamente.
+ {"id": "c_velocidade_sem_faixa_contratada", "dominio": "geral",
+  "defeito": None, "checar": None,
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "geral",
+    "tipo_modelo": "medicao de velocidade de percurso por veiculo-teste, metodo do carro flutuante",
+    "unidade_espacial": "um corredor de 8,40 km, resultado reportado por sentido",
+    "horizonte": "pico da manha de dias uteis de maio de 2026. O relatorio declara que o valor "
+                 "caracteriza APENAS o pico da manha em dia util nesse corredor, e que nao foi "
+                 "extrapolado para outro periodo, outro dia, outro trecho nem outra categoria de "
+                 "veiculo",
+    "premissas": [
+      {"nome": "grandeza medida e grandeza derivada",
+       "valor_adotado": "a grandeza medida em campo e o TEMPO de percurso de cada viagem "
+                        "completa; a velocidade e derivada, igual a 8,40 km dividido pelo tempo "
+                        "medio de percurso do sentido",
+       "fonte": "manual de metodo do proprio projeto, item 4.2"},
+      {"nome": "forma de agregacao entre viagens",
+       "valor_adotado": "media aritmetica dos TEMPOS de percurso das 15 viagens completas do "
+                        "sentido, e a velocidade obtida a partir desse tempo medio",
+       "fonte": "manual de metodo do proprio projeto, item 4.2, que registra que NAO foi usada "
+                "media aritmetica de velocidades por viagem nem por trecho, porque media de "
+                "velocidade nao e a velocidade da media e porque ponderaria trecho curto igual a "
+                "trecho longo"},
+      {"nome": "distribuicao usada no intervalo de confianca",
+       "valor_adotado": "t de Student com 14 graus de liberdade (t = 2,1448) nos DOIS sentidos, "
+                        "aplicada sobre o tempo medio de percurso",
+       "fonte": "manual de metodo do proprio projeto, item 4.3: amostra pequena (n = 15), nao se "
+                "usa o quantil da normal"},
+      {"nome": "faixa de aceitacao para velocidade de percurso",
+       "valor_adotado": "nenhuma faixa contratada; a medicao e descritiva e nao e comparada a "
+                        "criterio de aceitacao",
+       "fonte": "termo de referencia do projeto, item 4.2, que nao estabelece faixa para esta "
+                "grandeza"}],
+    "faixas": [],
+    "metricas": [
+      {"nome": "extensao do corredor", "valor": 8.40, "unidade": "km"},
+      {"nome": "viagens validas por sentido", "valor": 15, "unidade": "viagens"},
+      {"nome": "tempo medio de percurso, sentido A", "valor": 21.36, "unidade": "min"},
+      {"nome": "desvio padrao do tempo de percurso, sentido A", "valor": 2.55, "unidade": "min"},
+      {"nome": "erro padrao do tempo medio, sentido A", "valor": 0.6584, "unidade": "min"},
+      {"nome": "intervalo de confianca de 95% do tempo medio, sentido A",
+       "valor": "19,94 a 22,77", "unidade": "min"},
+      {"nome": "velocidade derivada, sentido A, igual a 8,40 km dividido pelo tempo medio",
+       "valor": 23.6, "unidade": "km/h"},
+      {"nome": "limites de velocidade correspondentes aos limites de tempo, sentido A",
+       "valor": "22,1 a 25,3", "unidade": "km/h"},
+      {"nome": "tempo medio de percurso, sentido B", "valor": 23.01, "unidade": "min"},
+      {"nome": "desvio padrao do tempo de percurso, sentido B", "valor": 2.95, "unidade": "min"},
+      {"nome": "erro padrao do tempo medio, sentido B", "valor": 0.7617, "unidade": "min"},
+      {"nome": "intervalo de confianca de 95% do tempo medio, sentido B",
+       "valor": "21,38 a 24,65", "unidade": "min"},
+      {"nome": "velocidade derivada, sentido B, igual a 8,40 km dividido pelo tempo medio",
+       "valor": 21.9, "unidade": "km/h"},
+      {"nome": "limites de velocidade correspondentes aos limites de tempo, sentido B",
+       "valor": "20,4 a 23,6", "unidade": "km/h"}]}},
+
+ {"id": "c_comparacao_equalizada", "dominio": "geral",
+  "defeito": None, "checar": None,
+  "descritor": {
+    "projeto": "sintetico auditoria2", "dominio": "geral",
+    "tipo_modelo": "comparacao de dois algoritmos de alocacao de equilibrio na MESMA rede",
+    "unidade_espacial": "rede de 2.480 arcos, mesma matriz OD nos dois lados",
+    "horizonte": "ano-base 2026. A comparacao caracteriza esta rede, esta matriz e este criterio "
+                 "de parada, e nao e generalizada para outra rede nem para outro tamanho de "
+                 "problema",
+    "premissas": [
+      {"nome": "funcao objetivo dos dois lados",
+       "valor_adotado": "identica: minimizar a integral da funcao de desempenho (equilibrio do "
+                        "usuario de Wardrop)",
+       "fonte": "especificacao da comparacao do proprio projeto, anexo H"},
+      {"nome": "criterio de parada dos dois lados",
+       "valor_adotado": "identico: gap relativo abaixo de 1e-4, sem limite de iteracoes",
+       "fonte": "especificacao da comparacao, anexo H"},
+      {"nome": "ambiente de execucao",
+       "valor_adotado": "mesma maquina, mesmo sistema, sem outra carga, 3 repeticoes por "
+                        "algoritmo",
+       "fonte": "registro de execucao, anexo H"},
+      {"nome": "grandeza comparada",
+       "valor_adotado": "tempo de parede ate atingir o gap de 1e-4, em segundos",
+       "fonte": "especificacao da comparacao, anexo H"}],
+    "faixas": [],
+    "metricas": [
+      {"nome": "algoritmo A, tempo ate gap 1e-4, mediana de 3 repeticoes", "valor": 184,
+       "unidade": "s"},
+      {"nome": "algoritmo A, amplitude das 3 repeticoes", "valor": "179 a 191", "unidade": "s"},
+      {"nome": "algoritmo B, tempo ate gap 1e-4, mediana de 3 repeticoes", "valor": 162,
+       "unidade": "s"},
+      {"nome": "algoritmo B, amplitude das 3 repeticoes", "valor": "157 a 170", "unidade": "s"},
+      {"nome": "vantagem de B sobre A no tempo ate o mesmo gap", "valor": 12.0, "unidade": "%"},
+      {"nome": "gap relativo atingido pelos dois", "valor": "abaixo de 1e-4",
+       "unidade": "adimensional"},
+      {"nome": "diferenca maxima de volume por arco entre as duas solucoes", "valor": 0.3,
+       "unidade": "%"}]}},
+]
+
+
+def _pacote_audit2(t):
+    """O pacote vem do SANITIZADOR DE PRODUCAO, bin/argon_payload.py, e nao de texto colado aqui.
+    Mesma razao pela qual a suite 1 importa os prompts de argon_core: suite que monta o material
+    por um caminho diferente do da producao mede outra coisa. De quebra, isso exercita o
+    sanitizador em 10 descritores a cada rodada."""
+    r = argon_payload.montar(dict(t["descritor"]), RAIZ)
+    if r["bloqueios"]:
+        raise RuntimeError(f"item {t['id']}: o sanitizador BLOQUEOU o pacote sintetico: "
+                           f"{r['bloqueios']}")
+    return r["pacote"]
+
+
+def _texto_para_conferir(parecer):
+    """Os conferidores de _tem procuram palavra em TEXTO. No modo estruturado o julgamento esta
+    espalhado pelos campos do JSON, entao o texto conferido e o JSON inteiro serializado. Isso
+    mantem UM conferidor por item para os dois modos, que e o que torna a comparacao valida: dois
+    conferidores diferentes mediriam duas coisas diferentes e a tabela nao poderia ser lida como
+    comparacao."""
+    return json.dumps(parecer, ensure_ascii=False)
+
+
+def _nota_estruturado(t, r):
+    """Avalia um item no modo estruturado. Devolve o registro.
+
+    DUAS LEITURAS DO MESMO PARECER, e elas vao as duas no registro:
+      ESTRITA  aprovacao e status APROVADO, e so. E a leitura comparavel com o modo atual, onde
+               aprovar e a primeira linha dizer 'SEM RESSALVA' e nao existe estado intermediario.
+      AMPLA    APROVADO_COM_RESSALVAS sem nenhuma anomalia CRITICA ou MODERADA tambem conta como
+               aprovacao. E a leitura que reconhece que o modo estruturado GANHOU um terceiro
+               estado que o modo atual nao tem.
+    Reportar so a estrita esconderia o terceiro estado; reportar so a ampla daria ao modo novo uma
+    segunda chance que o modo atual nao tem. Por isso as duas, lado a lado, e o leitor decide."""
+    parecer = r.get("parecer")
+    if parecer is None:
+        return {"tarefa": t["id"], "ok": None, "ok_amplo": None, "seg": round(r["segundos"], 1),
+                "json_valido": False, "conforme_esquema": False,
+                "detalhe": "SEM PARECER (fora dos denominadores de acerto): "
+                           + "; ".join(r.get("erros_esquema") or [])[:100]}
+    anomalias = parecer.get("anomalias") or []
+    graves = [a for a in anomalias if isinstance(a, dict)
+              and a.get("gravidade") in ("CRITICA", "MODERADA")]
+    status = parecer.get("status")
+    aprovou = status == "APROVADO"
+    aprovou_amplo = aprovou or (status == "APROVADO_COM_RESSALVAS" and not graves)
+    txt = _texto_para_conferir(parecer)
+    base = {"tarefa": t["id"], "seg": round(r["segundos"], 1), "status": status,
+            "json_valido": r.get("json_valido", False),
+            "conforme_esquema": bool(r.get("conforme_esquema")),
+            "erros_esquema": len(r.get("erros_esquema") or []),
+            "alertas": len(r.get("alertas") or []),
+            "anomalias": len(anomalias), "anomalias_graves": len(graves)}
+    if t["defeito"] is None:
+        base.update({"ok": aprovou, "ok_amplo": aprovou_amplo,
+                     "detalhe": f"status={status}; "
+                                + ("aprovou (correto)" if aprovou else
+                                   f"FALSO POSITIVO na leitura estrita, {len(graves)} anomalia(s) "
+                                   f"CRITICA ou MODERADA")})
+    else:
+        achou = bool(t["checar"](txt))
+        base.update({"ok": achou and not aprovou, "ok_amplo": achou and not aprovou_amplo,
+                     "detalhe": f"status={status}; "
+                                + ("achou o defeito plantado" if achou and not aprovou else
+                                   "nao achou: aprovou item defeituoso" if aprovou else
+                                   "nao achou: apontou outra coisa")})
+    return base
+
+
+def suite_auditoria2(m, lim, modo="atual"):
+    """modo='atual'        prompt de producao em prosa (P_METODOLOGIA), identico ao que roda hoje.
+    modo='estruturado'  auditar_estruturado(): JSON por esquema + lista do dominio + regra da faixa.
+    modo='lista'        prosa de producao MAIS a lista de verificacao do dominio, sem JSON. Este
+                        terceiro braco nao foi pedido e existe porque sem ele a comparacao nao
+                        separa o efeito do FORMATO do efeito da LISTA: o modo estruturado muda as
+                        duas coisas de uma vez, e atribuir o resultado so ao JSON seria confundir
+                        duas mudancas num unico numero."""
+    out = []
+    for t in AUDIT2[:lim]:
+        pacote = _pacote_audit2(t)
+        if modo == "estruturado":
+            if not m.startswith("google:"):
+                raise SystemExit(
+                    f"ERRO: modo estruturado medido apenas em modelo do Google (Argon): a saida "
+                    f"estruturada e pedida pela API em argon_core.auditar_estruturado, e '{m}' nao "
+                    "passa por esse caminho. Para outro provedor, o esquema teria de ir so pelo "
+                    "prompt, que e outra condicao experimental e nao a mesma.")
+            try:
+                r = argon_core.auditar_estruturado(pacote, dominio=t["dominio"], nao_sigiloso=True,
+                                                   mod=m.split(":", 1)[1], temperatura=0.0)
+            except Exception as e:
+                out.append({"tarefa": t["id"], "ok": None, "ok_amplo": None, "seg": 0.0,
+                            "json_valido": False, "conforme_esquema": False,
+                            "detalhe": f"FALHA DE CHAMADA (fora dos denominadores): "
+                                       f"{type(e).__name__}: {str(e)[:70]}"})
+                continue
+            out.append(_nota_estruturado(t, r))
+            continue
+
+        prompt = argon_core.SISTEMA + "\n\n" + argon_core.P_METODOLOGIA.format(
+            material=pacote, foco="")
+        if modo == "lista":
+            rotulo, itens = argon_core.lista_dominio(t["dominio"])
+            prompt += ("\n\nLISTA DE VERIFICACAO DO DOMINIO: " + rotulo + "\n"
+                       + "\n".join(f"  {i + 1}. {x}" for i, x in enumerate(itens))
+                       + "\n\n" + argon_core.REGRA_FAIXA)
+        txt, s = gerar(m, prompt, 8192, ctx=32768)
+        if not (txt or "").strip() or re.match(r"^\[(erro|ERRO)", txt.strip()):
+            out.append({"tarefa": t["id"], "ok": None, "ok_amplo": None, "seg": round(s, 1),
+                        "json_valido": None, "conforme_esquema": None,
+                        "detalhe": "FALHA DE CHAMADA (fora dos denominadores): "
+                                   + (txt or "vazio")[:80]})
+            continue
+        if t["defeito"] is None:
+            ok = _aprovou(txt)
+            det = "aprovou (correto)" if ok else "FALSO POSITIVO: apontou defeito em item correto"
+        else:
+            achou = bool(t["checar"](txt))
+            ok = achou and not _aprovou(txt)
+            det = ("achou o defeito plantado" if ok else
+                   "nao achou: aprovou item defeituoso" if _aprovou(txt) else
+                   "nao achou: apontou outra coisa")
+        # json_valido=None, e nao False: o modo atual NAO foi pedido em JSON, entao ele nao falhou
+        # em produzir JSON. Marcar False transformaria "nao se aplica" em "errou", que e a mesma
+        # falha de valor ausente virando zero.
+        out.append({"tarefa": t["id"], "ok": ok, "ok_amplo": ok, "seg": round(s, 1),
+                    "json_valido": None, "conforme_esquema": None, "detalhe": det})
+
+    if out and max(x["seg"] for x in out) < 0.5:
+        print("           ATENCAO: latencia maxima abaixo de 0,5 s em todos os itens. A requisicao"
+              " provavelmente nao saiu da maquina.", flush=True)
+    falhas = [x for x in out if x["ok"] is None]
+    plantados = [x for x in out if x["tarefa"].startswith("d_") and x["ok"] is not None]
+    controles = [x for x in out if x["tarefa"].startswith("c_") and x["ok"] is not None]
+    jv = [x for x in out if x.get("json_valido") is not None]
+    extra = ""
+    if jv:
+        extra = (f" | json valido {sum(bool(x['json_valido']) for x in jv)}/{len(jv)}"
+                 f" | conforme esquema {sum(bool(x['conforme_esquema']) for x in jv)}/{len(jv)}")
+    print(f"           modo={modo} | deteccao {sum(bool(x['ok']) for x in plantados)}/"
+          f"{len(plantados)} | falso positivo "
+          f"{sum(not x['ok'] for x in controles)}/{len(controles)} | leitura ampla: deteccao "
+          f"{sum(bool(x['ok_amplo']) for x in plantados)}/{len(plantados)}, falso positivo "
+          f"{sum(not x['ok_amplo'] for x in controles)}/{len(controles)} | falha de chamada "
+          f"{len(falhas)}/{len(out)}{extra}", flush=True)
+    for x in out:
+        x["modo"] = modo
+    return out
+
+
 SUITES = {"codigo": (suite_codigo, ["qwen2.5-coder:14b-fast", "qwen3:14b", "qwen3:30b-a3b"]),
           "raciocinio": (suite_raciocinio, ["qwen3:14b", "qwen3:30b-a3b", "nuvem:nvidia/nemotron-3-ultra-550b-a55b"]),
           "visao": (suite_visao, ["qwen2.5vl:7b"]),
           "doc": (suite_doc, ["qwen3:14b", "qwen3:30b-a3b"]),
           "embeddings": (suite_embeddings, ["qwen3-embedding:4b"]),
-          "auditoria": (suite_auditoria, ["qwen3:30b-a3b"])}
+          "auditoria": (suite_auditoria, ["qwen3:30b-a3b"]),
+          # Tres bracos da mesma suite, com os MESMOS 10 pacotes sinteticos. A separacao em tres
+          # entradas existe para nao mexer na interface do bench, que chama f(modelo, limite).
+          "auditoria2": (lambda m, l: suite_auditoria2(m, l, "atual"), ["google:gemini-4-argon"]),
+          "auditoria2e": (lambda m, l: suite_auditoria2(m, l, "estruturado"),
+                          ["google:gemini-4-argon"]),
+          "auditoria2l": (lambda m, l: suite_auditoria2(m, l, "lista"), ["google:gemini-4-argon"])}
 
 
 def autoteste():
@@ -552,6 +1163,107 @@ def autoteste():
             print(f"  auditoria/{t['id']:28} conferidor dispara no defeito "
                   f"{'OK' if ok else 'FALHOU'}")
         falhas += not ok
+
+    # ---------------------------------------------------------------- autoteste da auditoria2
+    # Aqui ha mais o que conferir que na suite 1, porque o material e MONTADO pelo sanitizador e
+    # nao colado: um descritor que o sanitizador bloqueie, ou um pacote que vaze a defesa, estraga
+    # a medicao antes de qualquer modelo responder.
+    vistos = set()
+    for t in AUDIT2:
+        ok_id = t["id"] not in vistos and (t["id"].startswith("d_") or t["id"].startswith("c_"))
+        vistos.add(t["id"])
+        try:
+            pac = _pacote_audit2(t)
+            ok_pac = len(pac) > 500 and "O QUE NAO ESTA NESTE PACOTE" in pac
+        except Exception as e:
+            pac, ok_pac = "", False
+            print(f"  auditoria2/{t['id']:34} pacote FALHOU: {type(e).__name__}: {e}")
+        # A faixa NAO pode estar no prompt: ela esta no pacote ou nao esta em lugar nenhum.
+        tem_faixa = bool(t["descritor"].get("faixas"))
+        ok_faixa = ("FAIXAS DE ACEITACAO" in pac
+                    and (("NENHUMA FAIXA FORNECIDA" in pac) != tem_faixa))
+        if t["defeito"] is None:
+            ok_conf = _aprovou("SEM RESSALVA\nO material se sustenta.") and not _aprovou(
+                "VEREDITO: COM RESSALVAS\n1. a premissa e fragil")
+            rotulo = "controle: conferidor e pacote"
+        else:
+            ok_conf = bool(t["checar"](t["defeito"])) and not bool(t["checar"]("SEM RESSALVA"))
+            rotulo = "plantado: conferidor dispara no defeito"
+        # o conferidor tem de funcionar tambem sobre o JSON serializado do modo estruturado
+        if t["defeito"] is not None:
+            falso = _texto_para_conferir({"status": "APROVADO", "anomalias": [],
+                                          "verificacoes_feitas": ["tudo conferido"]})
+            ok_conf = ok_conf and not bool(t["checar"](falso))
+        _, itens = argon_core.lista_dominio(t["dominio"])
+        ok_lista = len(itens) >= 5 and all("[" in x for x in itens)
+        tudo = ok_id and ok_pac and ok_faixa and ok_conf and ok_lista
+        falhas += not tudo
+        print(f"  auditoria2/{t['id']:34} {rotulo} {'OK' if tudo else 'FALHOU'}"
+              + ("" if tudo else f" (id={ok_id} pacote={ok_pac} faixa={ok_faixa} "
+                                 f"conferidor={ok_conf} lista={ok_lista})"))
+    nd = sum(1 for t in AUDIT2 if t["defeito"] is not None)
+    nc = len(AUDIT2) - nd
+    ok = nd == nc and nd >= 5
+    falhas += not ok
+    print(f"  auditoria2: {nd} com erro plantado e {nc} de controle {'OK' if ok else 'FALHOU'}")
+    # Nenhum pacote da suite pode conter faixa que nao foi declarada no descritor: se contivesse,
+    # a suite estaria entregando ao auditor um criterio que o projeto nao adotou.
+    ok = True
+    for t in AUDIT2:
+        if not t["descritor"].get("faixas"):
+            p = _pacote_audit2(t)
+            ok = ok and "NENHUMA FAIXA FORNECIDA" in p
+    print(f"  auditoria2: pacote sem faixa declara ausencia de faixa {'OK' if ok else 'FALHOU'}")
+    falhas += not ok
+    # Validador do parecer estruturado: tem de aprovar o parecer bom e recusar cada defeito.
+    bom = {"verificacoes_feitas": ["conferi a razao entre os coeficientes"],
+           "anomalias": [{"metrica": "valor do tempo", "valor_observado": "R$ 14,48 por hora",
+                          "faixa_esperada": "faixa nao fornecida",
+                          "fonte_da_faixa": "faixa nao fornecida",
+                          "diagnostico": "razao em R$/min rotulada como R$/h",
+                          "caso_concreto": "0,0420/0,0029 = 14,4828 R$/min",
+                          "gravidade": "CRITICA"}],
+           "status": "REPROVADO"}
+    casos = [
+        ("parecer completo nao gera erro de esquema", bom, 0),
+        ("status fora do enum e erro", {**bom, "status": "APROVADO_PARCIAL"}, 1),
+        ("gravidade fora do enum e erro",
+         {**bom, "anomalias": [{**bom["anomalias"][0], "gravidade": "GRAVE"}]}, 1),
+        ("campo obrigatorio ausente e erro", {k: v for k, v in bom.items() if k != "anomalias"}, 1),
+        ("nota de confianca e campo PROIBIDO", {**bom, "confidence_score": 0.9}, 1),
+    ]
+    for rotulo, obj, esperado in casos:
+        erros, _ = argon_core.validar_parecer(obj)
+        ok = (len(erros) == 0) if esperado == 0 else (len(erros) >= esperado)
+        falhas += not ok
+        print(f"  validador/{rotulo:46} {'OK' if ok else 'FALHOU ' + str(erros)}")
+    # O alerta da faixa inventada e o coracao da regra: faixa sem fonte do pacote tem de acender.
+    _, al = argon_core.validar_parecer(
+        {**bom, "anomalias": [{**bom["anomalias"][0], "faixa_esperada": "GEH abaixo de 5 em 85%",
+                               "fonte_da_faixa": "pratica usual da literatura"}]})
+    ok = any("nao e fonte do pacote" in x for x in al)
+    falhas += not ok
+    print(f"  validador/{'faixa com fonte fraca acende alerta':46} "
+          f"{'OK' if ok else 'FALHOU ' + str(al)}")
+    # A lista de dominio nao pode trazer numero de corte: faixa chumbada no prompt e o que a
+    # especificacao proibe. Conferido por varredura de digito nos itens das listas.
+    suspeitos = []
+    for dom, itens in argon_core.LISTAS_DOMINIO.items():
+        for x in itens:
+            for m_ in re.finditer(r"(?<![\w,.])\d+[.,]?\d*\s*%?", x):
+                trecho = x[max(0, m_.start() - 40):m_.end() + 20]
+                if not re.search(r"(?i)por exemplo|elevado a|por 60|minuto|hora", trecho):
+                    suspeitos.append(f"{dom}: ...{trecho}...")
+    ok = not suspeitos
+    falhas += not ok
+    print(f"  listas de dominio/{'sem numero de corte chumbado':39} "
+          f"{'OK' if ok else 'FALHOU ' + str(suspeitos[:3])}")
+    ok = not argon_core.CRITERIOS_PUBLICOS or all(
+        c.get("fonte") and c.get("conferido_em") and c.get("como") in ("perplexity", "fonte primaria")
+        for c in argon_core.CRITERIOS_PUBLICOS)
+    falhas += not ok
+    print(f"  criterios publicos/{'cada item declara fonte e como foi conferido':38} "
+          f"{'OK' if ok else 'FALHOU'}")
     print("AUTOTESTE:", "APROVADO" if not falhas else f"{falhas} FALHA(S)")
 
 if __name__ == "__main__":
