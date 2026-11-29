@@ -4641,3 +4641,10 @@ execucoes das mesmas 13 perguntas, mesma temperatura 0,2, repetiram so as 13 per
 das 157 consultas, nenhuma das 144 subconsultas, e o top 5 coincidiu em 30 de 65 posicoes. A busca
 local e o rerank sao deterministicos; este fluxo nao e. Medicao dele e medicao de UMA amostra.
 O script ganhou --temperatura para quem precisar repetir uma medicao com 0.
+APLICADO 29/11 16h20 ao mesmo bin/pesquisa_problema.py: sublote que falha por erro que nao e o
+filtro de conteudo entra na conta de excluidos (antes as passagens saiam do resultado em silencio,
+com o aviso dizendo so que houve erro). Bisseccao com teste proprio em
+/mnt/nvme_lexar/pesquisa_problema_20261129/logs/testar_bisseccao.py: 7 cenarios, sem chamar a
+nuvem (troca nv_api.rerank por funcao de mentira), todos passando. Isolar 1 trecho num lote de 20
+custa 11 chamadas; 3 num lote de 40 custam 31. sha256 final do script:
+6b9a2687315a37c00696d44c540fc8b64fd83fc98b62fe885b6003b122914e89

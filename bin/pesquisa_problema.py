@@ -264,8 +264,10 @@ def unir(por_consulta, ordem_ids):
 
 
 # ------------------------------------------------------------------------------- c) LIMPAR ruido
-# Criterio calibrado em 29/11/2026 contra 1.019 trechos candidatos reais das 13 perguntas de
-# Mateus (logs/calibrar_ruido.py do diretorio da tarefa imprime os exemplos e a taxa).
+# Criterio calibrado em 29/11/2026 contra 236 trechos candidatos reais das 13 perguntas de Mateus
+# mais as 8 reformulacoes da sonda (o calibrar_ruido.py do diretorio da tarefa imprime a taxa, os
+# motivos, exemplos dos dois lados e os casos de fronteira; taxa 9,75% ali e 20,6% nos 875
+# candidatos da execucao completa das 13 perguntas, que busca 11 a 13 vezes por pergunta).
 # As quatro medidas sao do trecho, nao do documento, e reusam a definicao de "palavra plausivel"
 # de indice.legibilidade (so letras, 2+ caracteres, com vogal), que ja decidiu em 22/11 quais PDFs
 # precisavam de OCR. Tabela legitima (numero com rotulo) e POUPADA de proposito: o acervo esta
@@ -381,8 +383,11 @@ def _rerank_recursivo(pergunta, passagens, indices, logits, recusados, chamadas,
                 st = st2
             recusados.append((f"HTTP {st}", indices[0]))
         else:
-            # Falha que nao e do filtro de conteudo (ex.: 503 que persistiu): nao ha o que isolar.
+            # Falha que nao e do filtro de conteudo (ex.: 503 que persistiu): nao ha o que isolar,
+            # mas as passagens deste sublote ficam sem logit e saem do resultado. Entram na conta
+            # de excluidos para que o aviso diga QUANTAS sairam, e nao so que houve um erro.
             chamadas["falha_geral"] = f"HTTP {st}"
+            recusados.extend((f"HTTP {st}", i) for i in indices)
         return
     meio = len(indices) // 2
     _rerank_recursivo(pergunta, passagens, indices[:meio], logits, recusados, chamadas, limite_chamadas)
