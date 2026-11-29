@@ -46,6 +46,7 @@ sys.path.insert(0, str(RAIZ / "bench"))
 import indice as ix      # noqa: E402  mesma fonte de embed/abrir que bin/consulta_acervo.py
 import llm               # noqa: E402  gateway unico de modelos (papeis, censura de credencial)
 import nv_api            # noqa: E402  rerank da NVIDIA, com ritmo e novas tentativas
+import estrutura_pagina as ep  # noqa: E402  filtro de estrutura (sumario, referencias, capa...)
 
 PAPEL_RACIOCINIO = "raciocinio-nuvem"
 MAX_CANDIDATOS = 40      # teto do lote mandado ao reordenador (d)
@@ -198,15 +199,21 @@ def colecoes_disponiveis():
 COLUNAS = ("arquivo", "pagina", "trecho", "titulo", "ano", "natureza", "veiculo", "_distance")
 
 
-def buscar_muitas(consultas, colecoes, k=K_POR_SUBCONSULTA, por_documento=POR_DOCUMENTO, filtro=None):
+def buscar_muitas(consultas, colecoes, k=K_POR_SUBCONSULTA, por_documento=POR_DOCUMENTO,
+                  filtro=None, vetores=None):
     """consultas: lista de dicts {"id","texto"}. Devolve {id: [trechos ordenados]}.
 
     Por que nao chamar bin/consulta_acervo.py uma vez por subconsulta: ele e script de linha de
     comando (executa no import) e, pior, abriria as 22 tabelas LanceDB a cada chamada. Aqui as
     tabelas sao abertas UMA vez e consultadas com todos os vetores, e a lista de consultas vai ao
     embedder numa chamada so. A regra de deduplicacao copiada dele (uma linha por pagina, no
-    maximo por_documento trechos do mesmo arquivo) e a licao de 22/09 e 22/11 e nao muda aqui."""
-    vetores = ix.embed([c["texto"] for c in consultas])
+    maximo por_documento trechos do mesmo arquivo) e a licao de 22/09 e 22/11 e nao muda aqui.
+
+    vetores: quando vem pronto, nao chama o embedder outra vez. A busca em dois niveis usa os
+    MESMOS vetores das consultas no nivel 1 e no nivel 2, e embutir duas vezes seria desperdicio
+    e, pior, abriria a porta para os dois niveis divergirem por detalhe de normalizacao."""
+    if vetores is None:
+        vetores = ix.embed([c["texto"] for c in consultas])
     bruto = {c["id"]: [] for c in consultas}
     for col in colecoes:
         tb = ix.abrir(col).open_table("trechos")
@@ -261,6 +268,194 @@ def unir(por_consulta, ordem_ids):
                 r["de_todas"] = [cid]
                 uniao[chave] = r
     return sorted(uniao.values(), key=lambda r: (-len(r["de_todas"]), -r["similaridade"]))
+
+
+# --------------------------------------------------- b2) BUSCA EM DOIS NIVEIS (parte 2 da v2)
+# Por que existe (medicao da rodada 2, 29/11/2026): a decomposicao em subconsultas acerta o
+# DOCUMENTO e erra a PAGINA. Dos 65 lugares do top 5 do braco sem reordenador, so 5 eram uteis,
+# e o que subia era capa, titulo de parte, sumario e lista de referencias, porque trecho curto e
+# tematico tem cosseno alto com subconsulta tematica.
+# A ideia desta funcao, decidida pelo Mateus: usar a decomposicao para o que ela acerta (escolher
+# o documento) e, dentro dos documentos escolhidos, procurar a PAGINA de conteudo, trazendo
+# tambem as paginas vizinhas, porque metodo raramente cabe numa pagina so.
+ARQUIVO_ESTRUTURA = ix.BASE / "estrutura_pagina.parquet"
+DOCUMENTOS_NIVEL2 = 8          # quantos documentos o nivel 1 elege (ordem de grandeza 6 a 10)
+PAGINAS_POR_DOCUMENTO = 3      # paginas de conteudo por documento, antes das vizinhas
+VIZINHAS = 1                   # p-1 e p+1 do mesmo arquivo
+_cache_estrutura = {}
+
+
+def carregar_estrutura(caminho=None):
+    """Le o parquet lateral de classificacao estrutural: {(arquivo, pagina): classe}.
+
+    Arquivo lateral e nao coluna nova no LanceDB: o indice do acervo e usado pela consulta normal,
+    pela ferramenta MCP do Windows e pela analise do Manus, e reescrever a tabela por causa de um
+    filtro experimental seria mexer em producao. Chave (arquivo, pagina) basta porque a classe
+    depende so do texto e do numero da pagina, e um arquivo que apareca em duas colecoes recebe a
+    mesma classe nas duas.
+    Falta do parquet nao e erro: o fallback classifica o trecho na hora (mesmo codigo)."""
+    cam = Path(caminho or ARQUIVO_ESTRUTURA)
+    if cam in _cache_estrutura:
+        return _cache_estrutura[cam]
+    mapa = {}
+    if cam.exists():
+        import pandas as pd
+        df = pd.read_parquet(cam, columns=["arquivo", "pagina", "classe"])
+        mapa = {(a, int(p)): str(c) for a, p, c in
+                zip(df["arquivo"], df["pagina"], df["classe"])}
+    _cache_estrutura[cam] = mapa
+    return mapa
+
+
+def classe_estrutural(r, mapa):
+    """Classe do trecho pelo parquet; se nao estiver la, classifica na hora."""
+    c = mapa.get((r["arquivo"], int(r.get("pagina") or 0)))
+    if c:
+        return c
+    return ep.classificar(r.get("trecho") or "", r.get("pagina") or 0)[0]
+
+
+def eleger_documentos(por_consulta, ordem_ids, n=DOCUMENTOS_NIVEL2):
+    """NIVEL 1: agrega os resultados das subconsultas por DOCUMENTO.
+
+    Nota deliberada: aqui NAO se filtra estrutura. Uma capa de livro ou um titulo de parte e um
+    pessimo trecho para responder, mas e um bom VOTO a favor do documento, e foi exatamente o que
+    a medicao mostrou que a decomposicao sabe fazer. O filtro de estrutura entra no nivel 2.
+    Pontuacao: soma, por consulta distinta que encontrou o documento, da melhor similaridade
+    daquela consulta. Documento achado por varios angulos do problema sobe; documento achado por
+    uma subconsulta so precisa de similaridade alta para competir."""
+    docs = {}
+    for cid in ordem_ids:
+        for r in por_consulta.get(cid, []):
+            d = docs.setdefault(r["arquivo"], {
+                "arquivo": r["arquivo"], "colecao": r["colecao"],
+                "titulo": r.get("titulo"), "ano": r.get("ano"),
+                "natureza": r.get("natureza"), "veiculo": r.get("veiculo"),
+                "por_consulta": {}, "paginas_nivel1": []})
+            if r["similaridade"] > d["por_consulta"].get(cid, 0):
+                d["por_consulta"][cid] = r["similaridade"]
+            d["paginas_nivel1"].append(int(r["pagina"]))
+    for d in docs.values():
+        d["consultas"] = len(d["por_consulta"])
+        d["pontos"] = round(sum(d["por_consulta"].values()), 4)
+        d["melhor_similaridade"] = round(max(d["por_consulta"].values()), 4)
+        d["paginas_nivel1"] = sorted(set(d["paginas_nivel1"]))
+    ordenados = sorted(docs.values(), key=lambda d: (-d["pontos"], -d["melhor_similaridade"]))
+    return ordenados[:n], ordenados
+
+
+def _sql_lista(valores):
+    return ", ".join("'" + str(v).replace("'", "''") + "'" for v in valores)
+
+
+def buscar_dentro_dos_documentos(consultas, vetores, documentos, mapa_estrutura,
+                                 paginas_por_doc=PAGINAS_POR_DOCUMENTO, vizinhas=VIZINHAS):
+    """NIVEL 2: dentro de cada documento eleito, acha as paginas de CONTEUDO mais proximas da
+    pergunta original e das subconsultas, e junta as vizinhas (p-1, p+1) do mesmo arquivo.
+
+    Devolve (candidatos, diagnostico). Cada candidato traz "de_todas" (de quais consultas veio),
+    "classe" e "vizinha_de" quando entrou por vizinhanca.
+    Por que vizinha: procedimento de manual quase nunca cabe numa pagina; a formula esta numa e a
+    tabela de coeficientes na seguinte. A vizinha entra com a nota da pagina que a puxou, e por
+    isso nunca passa na frente dela antes do reordenador."""
+    por_colecao = {}
+    for d in documentos:
+        por_colecao.setdefault("ref40_" + d["colecao"], []).append(d)
+    achados = {}        # (arquivo, pagina) -> registro
+    estrutura_vista = Counter()
+    for col, docs in por_colecao.items():
+        tb = ix.abrir(col).open_table("trechos")
+        nomes = {f.name for f in tb.schema} | {"_distance"}
+        sel = [c for c in COLUNAS if c in nomes]
+        cond = f"arquivo IN ({_sql_lista(d['arquivo'] for d in docs)})"
+        limite = max(30, 12 * len(docs))
+        for c, v in zip(consultas, vetores):
+            t = tb.search(v, vector_column_name="vetor")
+            try:
+                t = t.distance_type("cosine")
+            except AttributeError:
+                t = t.metric("cosine")
+            for r in t.where(cond, prefilter=True).select(sel).limit(limite).to_list():
+                r["colecao"] = col[6:]
+                r["similaridade"] = round(1 - r.pop("_distance"), 4)
+                ch = (r["arquivo"], int(r["pagina"]))
+                if ch in achados:
+                    a = achados[ch]
+                    # Uma pagina pode ter mais de um trecho indexado, e a mesma consulta volta com
+                    # os dois. Sem este teste a lista "veio de" sai com "original, original".
+                    if c["id"] not in a["de_todas"]:
+                        a["de_todas"].append(c["id"])
+                    if r["similaridade"] > a["similaridade"]:
+                        a["similaridade"] = r["similaridade"]
+                        a["de"] = c["id"]
+                else:
+                    r["de"] = c["id"]
+                    r["de_todas"] = [c["id"]]
+                    r["classe"] = classe_estrutural(r, mapa_estrutura)
+                    r["vizinha_de"] = 0
+                    achados[ch] = r
+                    estrutura_vista[r["classe"]] += 1
+
+    # escolhe por documento: paginas de conteudo, as melhores primeiro
+    escolhidas, descartadas_estrutura = [], []
+    for d in documentos:
+        do_doc = [r for r in achados.values() if r["arquivo"] == d["arquivo"]]
+        do_doc.sort(key=lambda r: (-len(r["de_todas"]), -r["similaridade"]))
+        conteudo = [r for r in do_doc if r["classe"] == "conteudo"]
+        descartadas_estrutura += [r for r in do_doc if r["classe"] != "conteudo"][:3]
+        escolhidas += conteudo[:paginas_por_doc]
+
+    # vizinhas: um where por colecao, pegando todas as paginas pedidas de uma vez
+    vizinhas_add = []
+    if vizinhas:
+        pedidas = {}
+        for r in escolhidas:
+            for dp in range(-vizinhas, vizinhas + 1):
+                if dp == 0:
+                    continue
+                p = int(r["pagina"]) + dp
+                if p > 0 and (r["arquivo"], p) not in achados:
+                    pedidas.setdefault(r["colecao"], {}).setdefault((r["arquivo"], p), r)
+        for sub, alvos in pedidas.items():
+            tb = ix.abrir("ref40_" + sub).open_table("trechos")
+            nomes = {f.name for f in tb.schema}
+            sel = [c for c in COLUNAS if c in nomes]
+            arqs = {a for a, _ in alvos}
+            pags = {p for _, p in alvos}
+            cond = (f"arquivo IN ({_sql_lista(arqs)}) AND pagina IN "
+                    f"({', '.join(str(p) for p in sorted(pags))})")
+            for r in tb.search().where(cond).select(sel).limit(0).to_list():
+                ch = (r["arquivo"], int(r["pagina"]))
+                base = alvos.get(ch)
+                if base is None:
+                    continue
+                r["colecao"] = sub
+                r["similaridade"] = base["similaridade"]
+                r["de"] = base["de"]
+                r["de_todas"] = ["vizinha"]
+                r["classe"] = classe_estrutural(r, mapa_estrutura)
+                r["vizinha_de"] = int(base["pagina"])
+                if r["classe"] == "conteudo":
+                    vizinhas_add.append(r)
+                else:
+                    estrutura_vista[r["classe"]] += 1
+
+    cands = escolhidas + vizinhas_add
+    cands.sort(key=lambda r: (-len(r["de_todas"]) if r["vizinha_de"] == 0 else 0,
+                              -r["similaridade"], r["vizinha_de"] != 0))
+    diag = {"documentos": [{"arquivo": d["arquivo"], "titulo": d.get("titulo"), "ano": d.get("ano"),
+                            "colecao": d["colecao"], "consultas": d["consultas"],
+                            "pontos": d["pontos"],
+                            "paginas_nivel1": d["paginas_nivel1"][:8]} for d in documentos],
+            "paginas_vistas": len(achados),
+            "paginas_escolhidas": len(escolhidas),
+            "vizinhas": len(vizinhas_add),
+            "por_classe": dict(estrutura_vista),
+            "estrutura_descartada": [
+                {"arquivo": r["arquivo"], "pagina": int(r["pagina"]), "classe": r["classe"],
+                 "inicio": re.sub(r"\s+", " ", r["trecho"])[:100]}
+                for r in descartadas_estrutura[:8]]}
+    return cands, diag
 
 
 # ------------------------------------------------------------------------------- c) LIMPAR ruido
@@ -513,9 +708,205 @@ def julgar_suficiencia(pergunta, suficiencia, melhores):
             "modelo": modelo, "segundos": round(seg, 2)}
 
 
+# ----------------------------------------------------------------- f) RESPONDER (parte 3 da v2)
+# Decisao do Mateus em 29/11/2026: depois de duas rodadas de julgamento cego, o que ele quer na
+# mao nao e uma lista de trechos, e a RESPOSTA ao problema, com a citacao de onde cada afirmacao
+# saiu. O trecho continua na saida, mas como prova, nao como produto.
+# Orcamento de saida da resposta. MEDIDO em 29/11/2026: com 4096 (o max_tokens que o papel
+# declara em config/papeis.json) o deepseek-flash gastou 16.013 caracteres de raciocinio e
+# devolveu conteudo VAZIO, e o llm.py diagnosticou certo ("o orcamento de saida acabou antes de
+# sair texto"). A resposta em si tem cerca de 1.200 tokens; o resto e raciocinio. O papel nao foi
+# alterado (nao se toca em config/papeis.json): o orcamento maior vai na chamada.
+TOKENS_RESPOSTA = 16384
+TETO_INSUMO = 20000             # teto de insumo quando o papel nao declara ctx_max
+TRECHO_NA_RESPOSTA = 3000       # caracteres de cada pagina entregues ao modelo
+
+PROMPT_RESPOSTA = """Voce e assistente de um engenheiro de transportes ESPECIALISTA. Ele conhece
+a teoria; o que ele precisa e o procedimento, o metodo e os criterios, com a fonte ao lado.
+
+PROBLEMA DELE:
+{pergunta}
+
+MATERIAL DO ACERVO (as unicas fontes que voce pode citar; cada bloco e uma pagina):
+{paginas}
+
+Escreva a resposta em portugues do Brasil, assim:
+
+1. RESPOSTA DIRETA ao problema: o procedimento, o metodo e os criterios, na ordem em que o
+   engenheiro executaria. Numero, limite e formula que estiverem no material entram no texto.
+2. Cada afirmacao tirada do material termina com a citacao exata no formato
+   [Titulo, ano, p. N], copiando o titulo e o ano como estao no cabecalho do bloco. Varias
+   fontes na mesma frase: [Titulo A, 2010, p. 12] [Titulo B, 2005, p. 7].
+3. Rotule o que for preciso: [verificado: fonte] quando a afirmacao esta escrita no material,
+   [premissa] quando voce assume algo que o material nao diz, [estimativa] quando voce calcula
+   ou interpola.
+4. Termine com uma secao "Lacunas" listando o que o material NAO cobre do problema, uma linha
+   por lacuna. Se o material cobre tudo, escreva "Lacunas: nenhuma identificada".
+
+PROIBIDO:
+- citar qualquer obra, norma, autor ou numero de pagina que NAO esteja nos blocos acima, mesmo
+  que voce conheca a fonte. Se o material nao tem, isso vai para "Lacunas";
+- usar travessao (o caractere de traco longo) em qualquer lugar do texto;
+- encher de teoria geral: o engenheiro ja sabe. Va ao procedimento.
+
+Escreva so a resposta, sem titulo de abertura e sem repetir o enunciado do problema."""
+
+_ROTULOS = ("verificado", "premissa", "estimativa")
+_CITACAO_TEXTO = re.compile(r"\[([^\[\]\n]{3,240})\]")
+_PAGINA_NA_CITACAO = re.compile(r"\bp+[\s.]*(\d{1,5})")
+_ANO = re.compile(r"\b(?:1[89]|20)\d{2}\b")
+
+
+def _chave_titulo(t):
+    """Titulo reduzido a palavras significativas minusculas, para comparar citacao com pagina."""
+    t = re.sub(r"[^0-9a-zà-ÿ ]+", " ", (t or "").lower())
+    return [p for p in t.split() if len(p) > 2 and not p.isdigit()]
+
+
+def montar_paginas(cands, teto_chars=TRECHO_NA_RESPOSTA):
+    """Blocos numerados para o prompt. Devolve (texto, entregues)."""
+    blocos, entregues = [], []
+    for i, r in enumerate(cands, 1):
+        tit = (r.get("titulo") or Path(r["arquivo"]).stem)[:140]
+        ano = r.get("ano") or ""
+        pg = int(r.get("pagina") or 0)
+        cab = f"[{i}] {tit}" + (f", {ano}" if ano else "") + (f", p. {pg}" if pg else "")
+        txt = re.sub(r"\n{3,}", "\n\n", (r.get("trecho") or "").strip())[:teto_chars]
+        blocos.append(cab + "\n" + txt)
+        entregues.append({"n": i, "titulo": tit, "ano": ano, "pagina": pg,
+                          "arquivo": r["arquivo"], "chave": _chave_titulo(tit)})
+    return "\n\n".join(blocos), entregues
+
+
+def cortar_por_orcamento(cands, pergunta, ctx_max=0, max_tokens=TOKENS_RESPOSTA):
+    """Tira as paginas de baixo da lista ate o insumo caber no orcamento do papel.
+
+    O gateway bin/llm.py recusa insumo acima do ctx_max do papel, e recusar e o certo (nada de
+    truncar em silencio). Aqui o corte e EXPLICITO e por pagina inteira: pagina cortada no meio
+    gera citacao de pagina que o modelo viu pela metade. O papel raciocinio-nuvem nao declara
+    ctx_max, e por isso ha um teto proprio de {teto} tokens de insumo."""
+    teto = (int(ctx_max) - max_tokens - 512) if ctx_max else TETO_INSUMO
+    fora = []
+    atual = list(cands)
+    while atual:
+        paginas, _ = montar_paginas(atual)
+        est = llm.estimar_tokens(PROMPT_RESPOSTA.format(pergunta=pergunta, paginas=paginas))
+        if est <= teto:
+            return atual, fora, est
+        fora.append(atual.pop())
+    return atual, fora, 0
+
+
+cortar_por_orcamento.__doc__ = cortar_por_orcamento.__doc__.format(teto=TETO_INSUMO)
+
+
+def verificar_citacoes(texto, entregues):
+    """VERIFICACAO POR CODIGO: toda citacao [Titulo, ano, p. N] tem de corresponder a uma pagina
+    efetivamente entregue ao modelo. Devolve (aprovada, relatorio).
+
+    Por que por codigo e nao por leitura: a tarefa de hoje e justamente nao confiar na palavra do
+    modelo. Citacao orfa e a falha mais perigosa deste fluxo, porque parece verificada.
+    Criterio de casamento: o numero de pagina tem de bater exatamente e o titulo citado tem de
+    casar com o titulo entregue em pelo menos metade das palavras significativas (as duas direcoes
+    sao aceitas, porque o modelo as vezes encurta o titulo)."""
+    achadas, orfas = [], []
+    for bruto in _CITACAO_TEXTO.findall(texto or ""):
+        c = bruto.strip()
+        rotulo = c.split(":")[0].strip().lower()
+        if rotulo in _ROTULOS:
+            # MEDIDO em 29/11/2026 na primeira resposta real: o modelo nao escreve o rotulo e a
+            # citacao em colchetes separados, escreve "[verificado: Transporte Publico Urbano,
+            # 2004, p. 238]". Com o rotulo descartado inteiro, a conferencia achava ZERO citacao
+            # e dizia "nenhuma orfa", que e o pior resultado possivel para uma verificacao.
+            c = c.split(":", 1)[1].strip() if ":" in c else ""
+            if not c:
+                continue                   # [premissa] e [estimativa] sozinhos nao citam nada
+        if not re.search(r"\d", c):
+            continue                       # [1], [ver acima] sem numero nao e citacao de pagina
+        mp = _PAGINA_NA_CITACAO.search(c)
+        if not mp and not _ANO.search(c):
+            # Sem numero de pagina E sem ano, nao e tentativa de citacao. MEDIDO em 29/11/2026 na
+            # pergunta 13: o modelo escreveu a formula do logit entre colchetes
+            # ("[e(-0.0578-0.2158xFare) + e(...)]") e a conferencia acusou QUATRO citacoes orfas
+            # que nunca foram citacoes. Acusar citacao falsa onde nao ha e tao ruim quanto deixar
+            # passar a verdadeira: as duas destroem a confianca no aviso.
+            continue
+        pag = int(mp.group(1)) if mp else None
+        titulo = re.split(r",|\bp+[\s.]*\d", c)[0].strip()
+        chave = _chave_titulo(titulo)
+        casou = None
+        for e in entregues:
+            if pag is not None and e["pagina"] != pag:
+                continue
+            if not chave or not e["chave"]:
+                continue
+            comuns = len(set(chave) & set(e["chave"]))
+            if comuns >= max(1, min(len(chave), len(e["chave"])) // 2):
+                casou = e
+                break
+        if casou:
+            achadas.append({"citacao": c, "pagina": pag, "arquivo": casou["arquivo"]})
+        else:
+            motivo = ("numero de pagina ausente na citacao" if pag is None else
+                      f"nenhuma pagina {pag} entregue com titulo parecido")
+            orfas.append({"citacao": c, "pagina": pag, "motivo": motivo})
+    return (not orfas), {"citacoes": len(achadas) + len(orfas), "conferidas": len(achadas),
+                         "orfas": orfas}
+
+
+def responder(pergunta, cands, ctx_max=0, temperatura=0.2, tentativas_max=2):
+    """Monta o prompt, chama o papel de nuvem e CONFERE as citacoes por codigo.
+
+    Uma segunda tentativa quando aparece citacao orfa, com a lista das orfas no pedido: a falha
+    tipica e o modelo citar de memoria uma obra que ele conhece e que nao esta no material. Se a
+    segunda tentativa tambem trouxer orfa, a resposta e entregue REPROVADA, com o aviso em cima:
+    esconder a resposta esconderia tambem a evidencia do defeito."""
+    usados, fora, est = cortar_por_orcamento(cands, pergunta, ctx_max)
+    paginas, entregues = montar_paginas(usados)
+    prompt = PROMPT_RESPOSTA.format(pergunta=pergunta, paginas=paginas)
+    tentativas, texto, ver, ok = [], "", {}, False
+    for n in range(1, tentativas_max + 1):
+        p = prompt if n == 1 else (
+            prompt + "\n\nATENCAO: na tentativa anterior voce citou fonte que NAO esta no "
+            "material acima: " + "; ".join(f"[{o['citacao']}]" for o in ver["orfas"][:6])
+            + ". Reescreva a resposta usando SOMENTE os blocos numerados acima, com o titulo, o "
+              "ano e o numero de pagina exatamente como aparecem no cabecalho de cada bloco. O "
+              "que so existe fora do material vai para a secao Lacunas, sem citacao.")
+        texto, seg, modelo = _chamar_raciocinio(p, max_tokens=TOKENS_RESPOSTA,
+                                                temperatura=temperatura)
+        texto = (texto or "").strip()
+        ok, ver = verificar_citacoes(texto, entregues)
+        tentativas.append({"tentativa": n, "segundos": round(seg, 2), "modelo": modelo,
+                           "citacoes": ver["citacoes"], "orfas": len(ver["orfas"]),
+                           "aprovada": ok,
+                           # a lista, e nao so a contagem: a citacao orfa da tentativa 1 e a
+                           # prova do defeito que o passo 2 corrigiu, e sem o texto dela o
+                           # relatorio diria apenas "houve duas"
+                           "citacoes_orfas": [o["citacao"] for o in ver["orfas"]],
+                           "caracteres": len(texto)})
+        if ok:
+            break
+    aviso = ""
+    if not ok:
+        aviso = ("[verificacao] REPROVADA: " + str(len(ver["orfas"])) + " citacao(oes) sem pagina "
+                 "correspondente no material entregue ao modelo ("
+                 + "; ".join(f"[{o['citacao']}]" for o in ver["orfas"][:4]) + "). O resto da "
+                 "resposta nao foi conferido afirmacao por afirmacao: isto confere CITACAO, "
+                 "nao conteudo.")
+    return {"texto": texto, "aprovada": ok, "aviso": aviso, "verificacao": ver,
+            "tentativas": tentativas, "paginas_entregues": entregues,
+            "tokens_insumo_estimados": est,
+            "paginas_fora_por_orcamento": [{"titulo": r.get("titulo"), "pagina": r.get("pagina")}
+                                           for r in fora],
+            "segundos": round(sum(t["segundos"] for t in tentativas), 2)}
+
+
 # ------------------------------------------------------------------------------------ fluxo
 def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor_pergunta=True,
-              avaliar_suficiencia=True, max_candidatos=MAX_CANDIDATOS, temperatura=0.2):
+              avaliar_suficiencia=True, max_candidatos=MAX_CANDIDATOS, temperatura=0.2,
+              dois_niveis=False, filtrar_estrutura=True, documentos=DOCUMENTOS_NIVEL2,
+              paginas_por_documento=PAGINAS_POR_DOCUMENTO, vizinhas=VIZINHAS,
+              gerar_resposta=False):
     t_inicio = time.monotonic()
     tempos = {}
     disp = colecoes_disponiveis()
@@ -541,15 +932,44 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
         consultas.append({"id": f"s{n}pt", "texto": s["pt"], "foco": s["foco"], "lingua": "pt"})
         consultas.append({"id": f"s{n}en", "texto": s["en"], "foco": s["foco"], "lingua": "en"})
 
-    # b) BUSCAR
+    # b) BUSCAR (nivel 1)
     t0 = time.monotonic()
-    por_consulta = buscar_muitas(consultas, alvo, filtro=filtro)
+    vetores = ix.embed([c["texto"] for c in consultas])
+    por_consulta = buscar_muitas(consultas, alvo, filtro=filtro, vetores=vetores)
     uniao = unir(por_consulta, [c["id"] for c in consultas])
     tempos["buscar"] = round(time.monotonic() - t0, 2)
 
-    # c) LIMPAR
-    mantidos, descartados = limpar(uniao)
-    taxa = len(descartados) / len(uniao) if uniao else 0.0
+    # b2) DOIS NIVEIS: o nivel 1 acima vira eleicao de DOCUMENTO e a busca da pagina acontece
+    # dentro dos eleitos. O criterio de ruido de OCR continua valendo nos dois caminhos.
+    nivel2 = {}
+    mapa_estrutura = carregar_estrutura() if (dois_niveis or filtrar_estrutura) else {}
+    if dois_niveis:
+        t0 = time.monotonic()
+        eleitos, todos_docs = eleger_documentos(por_consulta, [c["id"] for c in consultas],
+                                                n=documentos)
+        bruto2, nivel2 = buscar_dentro_dos_documentos(
+            consultas, vetores, eleitos, mapa_estrutura,
+            paginas_por_doc=paginas_por_documento, vizinhas=vizinhas)
+        nivel2["documentos_vistos"] = len(todos_docs)
+        tempos["nivel2"] = round(time.monotonic() - t0, 2)
+        uniao_base = bruto2
+    else:
+        uniao_base = uniao
+
+    # c) LIMPAR: ruido de OCR e, quando pedido, estrutura do documento
+    mantidos, descartados = limpar(uniao_base)
+    taxa = len(descartados) / len(uniao_base) if uniao_base else 0.0
+    estrutura_fora = []
+    if filtrar_estrutura and not dois_niveis:
+        # No caminho de um nivel so, o filtro de estrutura entra aqui. No de dois niveis ele ja
+        # agiu DENTRO do documento (buscar_dentro_dos_documentos), que e onde ele decide algo.
+        restantes = []
+        for r in mantidos:
+            classe = classe_estrutural(r, mapa_estrutura)
+            r = dict(r)
+            r["classe"] = classe
+            (restantes if classe == "conteudo" else estrutura_fora).append(r)
+        mantidos = restantes
     cands = mantidos[:max_candidatos]
 
     # d) REORDENAR
@@ -574,8 +994,24 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
         veredito = julgar_suficiencia(pergunta, suficiencia or [pergunta], top[:8])
         tempos["suficiencia"] = round(time.monotonic() - t0, 2)
 
+    # f) RESPONDER
+    resposta = {}
+    if gerar_resposta and top:
+        t0 = time.monotonic()
+        resposta = responder(pergunta, top,
+                             ctx_max=llm.PAPEIS[PAPEL_RACIOCINIO].get("ctx_max", 0),
+                             temperatura=temperatura)
+        tempos["responder"] = round(time.monotonic() - t0, 2)
+
     return {"pergunta": pergunta,
             "colecoes": len(alvo),
+            "nivel2": nivel2,
+            "estrutura_fora": [{"arquivo": r["arquivo"], "pagina": r["pagina"],
+                                "classe": r["classe"],
+                                "inicio": re.sub(r"\s+", " ", r["trecho"])[:100]}
+                               for r in estrutura_fora[:8]],
+            "estrutura_fora_total": len(estrutura_fora),
+            "resposta": resposta,
             "subconsultas": [{"id": c["id"], "foco": c["foco"], "lingua": c["lingua"],
                               "texto": c["texto"], "trechos": len(por_consulta.get(c["id"], []))}
                              for c in consultas],
@@ -605,6 +1041,26 @@ def imprimir(res):
           f"descartados por ruido ({res['candidatos']['taxa_ruido']:.1%}), "
           f"{res['candidatos']['reordenados']} reordenados")
     print(res["rerank"]["aviso"])
+    n2 = res.get("nivel2") or {}
+    if n2:
+        print(f"\nDOIS NIVEIS: {n2.get('documentos_vistos', 0)} documentos vistos pelo nivel 1, "
+              f"{len(n2['documentos'])} eleitos; {n2['paginas_vistas']} paginas examinadas dentro "
+              f"deles, {n2['paginas_escolhidas']} escolhidas e {n2['vizinhas']} vizinhas")
+        for d in n2["documentos"]:
+            print(f"  {d['pontos']:5.2f} ({d['consultas']} consultas) "
+                  f"{(d.get('titulo') or Path(d['arquivo']).stem)[:70]}"
+                  + (f" ({d['ano']})" if d.get("ano") else ""))
+        if n2.get("por_classe"):
+            print("  classes vistas dentro dos documentos: "
+                  + ", ".join(f"{k} {v}" for k, v in sorted(n2["por_classe"].items(),
+                                                            key=lambda x: -x[1])))
+        for r in n2.get("estrutura_descartada", [])[:5]:
+            print(f"  fora por estrutura [{r['classe']}] p. {r['pagina']}: {r['inicio'][:80]}")
+    if res.get("estrutura_fora_total"):
+        print(f"\nFILTRO DE ESTRUTURA: {res['estrutura_fora_total']} trecho(s) fora")
+        for r in res["estrutura_fora"][:5]:
+            print(f"  [{r['classe']}] {Path(r['arquivo']).name[:55]} p. {r['pagina']}: "
+                  f"{r['inicio'][:70]}")
     print()
     print("SUBCONSULTAS GERADAS")
     for c in res["subconsultas"]:
@@ -627,6 +1083,25 @@ def imprimir(res):
         print(f"    veio de: {', '.join(r['de_todas'])}")
         print(f"    arquivo: {r['arquivo']}")
         print(f"    {re.sub(chr(10), ' ', r['trecho'])[:400]}\n")
+    rp = res.get("resposta") or {}
+    if rp:
+        print("=" * 78)
+        print("RESPOSTA")
+        if rp.get("aviso"):
+            print(rp["aviso"])
+        print(rp["texto"])
+        v = rp["verificacao"]
+        print(f"\n[verificacao de citacoes] {v['conferidas']} de {v['citacoes']} citacoes casam "
+              f"com pagina entregue ao modelo; "
+              + ("nenhuma orfa" if not v["orfas"] else f"{len(v['orfas'])} ORFA(S)"))
+        for o in v["orfas"]:
+            print(f"  orfa: [{o['citacao']}] ({o['motivo']})")
+        if rp["paginas_fora_por_orcamento"]:
+            print(f"  {len(rp['paginas_fora_por_orcamento'])} pagina(s) ficaram fora por "
+                  "orcamento de contexto")
+        print(f"  tentativas: {len(rp['tentativas'])}; insumo ~{rp['tokens_insumo_estimados']} "
+              f"tokens; {rp['segundos']:.1f} s")
+        print("=" * 78)
     v = res["veredito"]
     print(f"SUFICIENCIA: {v['veredito'].upper()}")
     if v.get("comentario"):
@@ -652,6 +1127,19 @@ def main():
     ap.add_argument("--sem-decomposicao", action="store_true",
                     help="busca so a pergunta original (serve de controle na medicao)")
     ap.add_argument("--sem-suficiencia", action="store_true", help="nao julga a cobertura")
+    ap.add_argument("--dois-niveis", action="store_true",
+                    help="nivel 1 elege DOCUMENTOS pela decomposicao e nivel 2 busca a PAGINA de "
+                         "conteudo dentro deles, com as vizinhas (medido em 29/11, parte 2 da v2)")
+    ap.add_argument("--documentos", type=int, default=DOCUMENTOS_NIVEL2,
+                    help=f"documentos eleitos pelo nivel 1 (padrao {DOCUMENTOS_NIVEL2})")
+    ap.add_argument("--paginas-por-documento", type=int, default=PAGINAS_POR_DOCUMENTO)
+    ap.add_argument("--sem-vizinhas", action="store_true",
+                    help="nao traz p-1 e p+1 das paginas escolhidas")
+    ap.add_argument("--sem-filtro-estrutura", action="store_true",
+                    help="nao usa a classificacao estrutural (sumario, referencias, capa...)")
+    ap.add_argument("--responder", action="store_true",
+                    help="escreve a RESPOSTA ao problema com citacao por afirmacao e confere as "
+                         "citacoes por codigo (papel de nuvem; implica --dois-niveis)")
     ap.add_argument("--max-candidatos", type=int, default=MAX_CANDIDATOS)
     ap.add_argument("--temperatura", type=float, default=0.2,
                     help="temperatura da decomposicao (padrao 0.2, a que foi medida em 29/11; "
@@ -661,7 +1149,13 @@ def main():
     res = pesquisar(a.pergunta, k=a.k, subarea=a.subarea, filtro=a.filtro,
                     usar_rerank=not a.sem_rerank, decompor_pergunta=not a.sem_decomposicao,
                     avaliar_suficiencia=not a.sem_suficiencia, max_candidatos=a.max_candidatos,
-                    temperatura=a.temperatura)
+                    temperatura=a.temperatura,
+                    dois_niveis=a.dois_niveis or a.responder,
+                    filtrar_estrutura=not a.sem_filtro_estrutura,
+                    documentos=a.documentos,
+                    paginas_por_documento=a.paginas_por_documento,
+                    vizinhas=0 if a.sem_vizinhas else VIZINHAS,
+                    gerar_resposta=a.responder)
     if a.log:
         with open(a.log, "a", encoding="utf-8") as f:
             f.write(json.dumps(res, ensure_ascii=False, default=str) + "\n")

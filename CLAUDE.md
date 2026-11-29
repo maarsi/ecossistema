@@ -4672,3 +4672,66 @@ agente (claude -p "<especificacao inteira>") contem a palavra "descrever". REGRA
 generica, sobretudo com claude -p no ar (o prompt inteiro esta no argv); gravar o PID ao lancar e matar so por ele,
 conferido com ps -o pid,args. Corolario: prompt de agente por argumento expoe o texto no ps; preferir prompt curto que
 aponta para arquivo. Retomado com --resume da mesma sessao e CONTINUACAO.md (prompt curto).
+
+29/11/2026 17h20 - PESQUISA QUE RESPONDE (v2; responde ao diagnostico da rodada 2 das 16h15)
+Relatorio: /mnt/nvme_lexar/pesquisa_problema_20261129/v2/logs/RELATORIO.md (copia em D:\95 - TEMP).
+Tres partes, cada uma medida antes da seguinte (ordem do Mateus), com os 191 trechos julgados as cegas
+(16 Responde, 44 Ajuda em parte, 131 Nao serve) como GABARITO. Consolidados em v2/logs/gabarito.json.
+PARTE 1, FILTRO DE ESTRUTURA: bin/estrutura_pagina.py (NOVO, sem modelo de linguagem, 7 classes:
+  conteudo | sumario | referencias | capa_titulo | cabecalho_solto | tabela_sem_rotulo | indice_remissivo).
+  MEDIDO contra os 191: tira 45 dos 131 "Nao serve" (34,4%), ZERO "Responde" perdido (meta do Mateus) e
+  2 "Ajuda em parte" perdidos, os dois estruturais de fato (sumario com pontilhado do HCM 2000 em
+  portugues, p. 4; contracapa com ISBN do Guide for Roundabouts, p. 431). Tres limites MUDARAM por
+  medicao: titulo de referencias so no PLURAL (o singular "Referencia:" derrubava a p. 1 de "Analise de
+  Capacidade", nota Responde); cabecalho solto nao vale com 2+ linhas de tabela; linha de bibliografia
+  exige inicial com ponto depois da virgula (sem isso, lista numerada de procedimento do Manual de BRT
+  caia como referencias). Quarto ajuste veio da amostra do acervo: "Copyright National Academy... All
+  rights reserved." esta em TODA pagina de alguns PDFs, entao a regra passou a exigir no maximo 1 frase
+  completa (capa_titulo caiu de 1,49% para 0,48% do acervo).
+  Acervo inteiro classificado em 255 s (0,5 ms/trecho): estrutura = 10,99% dos 444.844 trechos
+  (referencias 4,12%, sumario 2,75%, cabecalho 1,89%, tabela 1,51%, capa 0,48%, indice 0,26%).
+  NAO reescreveu o LanceDB: parquet LATERAL em datasets_sig/indices/estrutura_pagina.parquet (1,5 MB),
+  chave (arquivo, pagina); a busca carrega e filtra em memoria, com fallback que classifica na hora.
+  O NUMERO QUE JUSTIFICA A PARTE 1: estrutura e 11% do acervo e foi 25,8% das paginas que a busca trouxe
+  de dentro dos documentos eleitos (1.417 de 5.487). A busca por similaridade atrai estrutura ao dobro.
+PARTE 2, DOIS NIVEIS (--dois-niveis no bin/pesquisa_problema.py): nivel 1 agrega por DOCUMENTO (soma da
+  melhor similaridade por consulta distinta) e elege 8; nivel 2 busca a PAGINA de conteudo dentro deles
+  (3 por documento) e traz as vizinhas p-1/p+1; rerank contra a pergunta original. No nivel 1 o filtro de
+  estrutura NAO age de proposito: capa e pessima para responder e boa para VOTAR no documento.
+  13 perguntas em 609 s (mediana 46,4 s; nivel 2 custa ~6 s), rerank 13/13, sem bisseccao de 422.
+  Top 8: 104 de 104 paginas de conteudo, 20 das 104 entraram por vizinhanca.
+  medir.py ESTENDIDO com o braco D2 (continua reproduzindo a rodada 1 com --conferir).
+  RESSALVA QUE MANDA NA LEITURA: 54 das 65 posicoes do top 5 do D2 sao INEDITAS, logo o nDCG (0,206) NAO
+  e comparavel com L/R/N: posicao sem nota conta zero. Entre as 11 julgadas, 9 uteis (82%) e 5 Responde,
+  contra 51% do R e 45% do N. E sinal com 11 observacoes, nao prova. Nenhuma planilha nova de trechos
+  (decisao do Mateus): o julgamento agora e da RESPOSTA.
+PARTE 3, RESPONDER (--responder, implica --dois-niveis): deepseek-flash recebe pergunta + paginas em
+  blocos numerados e devolve o procedimento com [Titulo, ano, p. N] em cada afirmacao, rotulos
+  [verificado: fonte]/[premissa]/[estimativa] e secao "Lacunas". VERIFICACAO POR CODIGO depois: citacao
+  tem de casar com pagina ENTREGUE (pagina exata e metade das palavras do titulo); orfa gera 2a tentativa
+  com a lista das orfas e, se persistir, resposta entregue REPROVADA com aviso em cima.
+  13 respostas em 792 s (mediana 52,4 s), 171 citacoes, 171 conferidas, ZERO orfa no texto entregue;
+  so a q13 precisou de 2a tentativa.
+  DOIS DEFEITOS ACHADOS NA 1a RESPOSTA REAL: (1) com os 4096 tokens do papel o deepseek-flash gastou
+  16.013 caracteres de raciocinio e devolveu VAZIO (orcamento da chamada subiu para 16.384; papeis.json
+  NAO foi tocado); (2) o modelo escreve "[verificado: Titulo, 2004, p. 238]", com a citacao DENTRO do
+  rotulo, e o codigo descartava o colchete inteiro: a conferencia achava ZERO citacao e dizia "nenhuma
+  orfa", o pior resultado possivel para uma verificacao. TERCEIRO defeito, achado na q13: as 4 "orfas" da
+  1a tentativa eram FORMULAS entre colchetes ("[e(-0.0578-0.2158xFare) + e(...)]"); agora o colchete
+  precisa de numero de pagina OU ano de 4 digitos para ser citacao. v2/logs/testar_resposta.py: 10
+  cenarios sem nuvem, todos passando.
+  SUFICIENCIA CALIBRADA E RETIRADA do modo --responder: nos 2 controles acertou o "nao_cobre" (pergunta
+  clinica) e deu "cobre_em_parte" onde o acervo claramente cobre (HCM 2000, pista simples). 1 de 2: o
+  veredito nunca diz "cobre". A secao "Lacunas" da resposta faz o papel com mais detalhe.
+ENTREGAVEIS PARA O MATEUS: D:\95 - TEMP\respostas_acervo_20261129.docx (13 secoes, Arial, sem indicar
+  versao nem metodo) e julgamento_respostas_20261129.xlsx (13 linhas, lista na aba oculta Opcoes,
+  coluna Comentario). v2/logs/medir_respostas.py le a planilha e cruza a nota com citacoes conferidas e
+  orfas; testado em branco e com copia preenchida ao acaso (linha vazia e nota "talvez").
+FERRAMENTA MCP (ESPELHO, nao producao): pesquisar_problema_acervo ganhou responder=True e background
+  opcional (em branco decide: com resposta vai para background, ~100 s no total). D:\95 - TEMP tem
+  ollama_remote_server.novo_resposta_20261129.py e trocar_pesquisa_resposta_20261129.bat (funciona
+  partindo de qualquer versao instalada, inclusive da b849d19f da tarde). sha256 do servidor:
+  73efc29386d5e6ea7017b311c02a006e8e5bb3b5432a944d69a1e7e41e5cc9df. Troca = decisao do Mateus.
+O QUE NAO ESTA MEDIDO, e o mais importante: se as respostas servem. A conferencia prova que a pagina
+  citada existe e foi entregue, NAO que a afirmacao esta escrita nela. Proximo passo barato quando o
+  julgamento voltar: sortear 20 das 171 citacoes e conferir fidelidade a mao.

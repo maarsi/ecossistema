@@ -178,46 +178,70 @@ async def consultar_acervo_referencias(pergunta: str, subarea: str = "", k: int 
 
 @mcp.tool()
 async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = "",
-                                    sem_rerank: bool = False, background: bool = False) -> str:
+                                    responder: bool = True, sem_rerank: bool = False,
+                                    background: bool | None = None) -> str:
     """PROBLEMA DE PESQUISA no acervo 40 - REFERENCIAS: para a pergunta que a busca por termo NAO
     resolve ("qual e o metodo mais adequado para...", "como garantir que...", "como validar...").
+    Com responder=True (padrao) devolve a RESPOSTA ao problema, com a pagina citada em cada
+    afirmacao; com responder=False devolve so a lista de paginas.
 
     Diferenca em relacao a consultar_acervo_referencias: aquela embute a SUA frase e procura
-    trechos parecidos com ela. Esta primeiro DECOMPOE a pergunta em 4 a 6 subconsultas no
-    vocabulario do metodo (nome de manual, de norma, termo de literatura), cada uma em portugues
-    E em ingles, busca todas, limpa o ruido de OCR, reordena pela pergunta original com o
-    reordenador da NVIDIA e ainda diz se o conjunto COBRE a pergunta ou que lacunas restam.
+    trechos parecidos com ela. Esta decompoe a pergunta em 4 a 6 subconsultas no vocabulario do
+    metodo (nome de manual, de norma, termo de literatura), cada uma em portugues E em ingles,
+    usa a decomposicao para eleger os DOCUMENTOS, procura dentro deles a PAGINA de conteudo
+    (descartando sumario, referencias, capa, titulo solto e tabela sem rotulo pela classificacao
+    estrutural do acervo), traz as paginas vizinhas, reordena pela pergunta original com o
+    reordenador da NVIDIA e escreve a resposta.
 
-    Por que existe (medicao de 29/11/2026): Mateus julgou as cegas 99 trechos de 13 perguntas
-    dele. Em 9 das 13 nenhum trecho respondia, e em 4 nada servia. A sonda mostrou que o acervo
-    TEM o material (Seo et al. 2019 para velocidade de fluxo livre por dado de sonda, Macias para
-    area de captacao de pedestre, Cascetta para alocacao de transporte publico): quem falhava era
-    a FORMULACAO da consulta, nao o acervo. Tres quartos do acervo estao em ingles.
+    Por que existe (medicao de 29/11/2026): Mateus julgou as cegas 191 trechos de 13 perguntas
+    dele, em duas rodadas. Em 9 das 13 nenhum trecho respondia. A sonda mostrou que o acervo TEM o
+    material (Seo et al. 2019 para velocidade de fluxo livre por dado de sonda, Macias para area
+    de captacao de pedestre, Cascetta para alocacao de transporte publico): quem falhava era a
+    FORMULACAO da consulta. A segunda rodada mostrou o resto: a subconsulta acerta o DOCUMENTO e
+    erra a PAGINA, trazendo capa, sumario e lista de referencias. Dai os dois niveis e o filtro
+    estrutural. Tres quartos do acervo estao em ingles.
 
-    - k: trechos na resposta (padrao 8).
+    - k: paginas usadas na resposta (padrao 8).
     - subarea: vazio busca nas 22 colecoes; ou chaves separadas por virgula.
+    - responder=False: devolve a lista de paginas sem escrever a resposta (mais rapido).
     - sem_rerank=True: fica na ordem local de similaridade, sem mandar os trechos para a NVIDIA.
-    - background=True: devolve job_id na hora e o resultado se acompanha com consultar_job_ubuntu.
-      Use quando a GPU da workstation estiver ocupada com lote.
+    - background: deixe em branco e a ferramenta decide (com responder=True vai para background,
+      porque passa dos 45 s). background=True devolve job_id na hora, para acompanhar com
+      consultar_job_ubuntu; background=False forca o primeiro plano, com teto de 170 s.
 
-    ENVIA PARA FORA DA WORKSTATION o texto da pergunta, as subconsultas e os trechos candidatos
-    (papel de nuvem deepseek-flash e reordenador da NVIDIA). So existe para este acervo publico:
-    nunca usar com pergunta que contenha dado de cliente.
-    Tempo medido em 29/11/2026: 60 a 90 s por pergunta, com a GPU compartilhada com outro lote.
-    Ubuntu: ~/ecossistema/bin/pesquisa_problema.py."""
+    A resposta sai em portugues do Brasil com citacao [Titulo, ano, p. N] em cada afirmacao, uma
+    secao "Lacunas" com o que o acervo nao cobre e os rotulos [verificado: fonte], [premissa] e
+    [estimativa]. TODA citacao e conferida POR CODIGO contra as paginas efetivamente entregues ao
+    modelo; citacao que nao casa aparece na saida como ORFA e a resposta vem marcada REPROVADA.
+
+    ENVIA PARA FORA DA WORKSTATION o texto da pergunta, as subconsultas, os trechos candidatos e,
+    com responder=True, as paginas escolhidas (papel de nuvem deepseek-flash e reordenador da
+    NVIDIA). So existe para este acervo publico: nunca usar com pergunta que contenha dado de
+    cliente.
+    Tempo medido em 29/11/2026: 35 a 60 s sem resposta e 90 a 150 s com resposta, com a GPU
+    compartilhada com outro lote. Ubuntu: ~/ecossistema/bin/pesquisa_problema.py."""
     args = [pergunta, "-k", int(k)]
     if subarea:
         args += ["--subarea", subarea]
     if sem_rerank:
         args.append("--sem-rerank")
+    if responder:
+        # --responder ja implica a busca em dois niveis e dispensa o passo de suficiencia, que em
+        # 13 de 13 perguntas devolveu "cobre_em_parte" e nao discriminou nada. O que informa a
+        # cobertura agora e a secao "Lacunas" da propria resposta.
+        args += ["--responder", "--sem-suficiencia"]
+    else:
+        args.append("--dois-niveis")
     cmd = f"{ECOSSISTEMA}/bin/pesquisa_problema.py " + " ".join(shlex.quote(str(x)) for x in args)
     loop = asyncio.get_running_loop()
-    # Pelo MECANISMO DE JOBS (e nao por comando direto) porque o fluxo tem duas chamadas de nuvem
-    # e uma busca em 22 colecoes: passa dos 45 s com folga. Em primeiro plano o teto e o
-    # SSH_TIMEOUT_S (170 s, abaixo dos 240 s do Claude Desktop) e, se estourar, a propria resposta
-    # ensina a repetir com background=True.
+    # Pelo MECANISMO DE JOBS (e nao por comando direto) porque o fluxo tem duas a tres chamadas de
+    # nuvem e uma busca em 22 colecoes: passa dos 45 s com folga. Com responder=True a mediana
+    # medida fica acima de 100 s, perto do teto de primeiro plano (SSH_TIMEOUT_S, 170 s, abaixo
+    # dos 240 s do Claude Desktop), e por isso o padrao vai para background: job_id na hora e
+    # resultado inteiro depois, em vez de risco de estouro no meio da escrita da resposta.
+    em_fundo = bool(responder) if background is None else bool(background)
     return await loop.run_in_executor(_POOL, _executar_job, cmd, "transporte", "bash",
-                                      "pesquisa_problema", "", background, SSH_TIMEOUT_S)
+                                      "pesquisa_problema", "", em_fundo, SSH_TIMEOUT_S)
 
 
 @mcp.tool()
