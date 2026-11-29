@@ -49,13 +49,23 @@ if a.rerank_nuvem and out:
         ordem = [(x["index"], x["logit"]) for x in resp["rankings"]]
         for i, lg in ordem: out[i]["logit_rerank"] = round(lg, 4)
         out = [out[i] for i, _ in sorted(ordem, key=lambda z: -z[1])]
-        print(f"[rerank-nuvem] {len(ordem)} trechos reordenados em {seg:.1f} s", file=sys.stderr)
+        lg = [x for _, x in ordem]; amp = max(lg) - min(lg)
+        # 29/11: a amplitude vai na RESPOSTA (o stderr se perde na ponte MCP). Nas falhas medidas ela
+        # ficou abaixo de ~1,0, mas NAO e limiar de decisao: o maior ganho da suite teve 0,90.
+        aviso = (f"[rerank-nuvem] APLICADO: {len(ordem)} trechos reordenados em {seg:.1f} s; amplitude dos "
+                 f"logits {amp:.2f}" + (" (BAIXA: ordem pouco discriminada, conferir os trechos)" if amp < 1.0 else ""))
     else:
-        print(f"[rerank-nuvem] FALHOU (HTTP {st}); mantida a ordem local", file=sys.stderr)
+        # 422 = filtro de conteudo da NVIDIA (um trecho reprovado derruba o lote; ex.: pagina de
+        # referencias do McFadden em 29/11). 4xx nao se repete.
+        aviso = (f"[rerank-nuvem] NAO APLICADO (HTTP {st}"
+                 + (", filtro de conteudo da NVIDIA" if st == 422 else "") + "): resultado na ORDEM LOCAL")
+    for r in out: r["rerank"] = aviso
 out = out[:a.k]
 if a.json:
     print(json.dumps(out, ensure_ascii=False, default=str)); sys.exit()
-print(f"{len(alvo)} colecoes consultadas, {len(out)} trechos\n")
+print(f"{len(alvo)} colecoes consultadas, {len(out)} trechos")
+if out and out[0].get("rerank"): print(out[0]["rerank"])
+print()
 for i, r in enumerate(out, 1):
     pg = f", p. {r['pagina']}" if r["pagina"] > 0 else ""; ano = f" ({r['ano']})" if r.get("ano") else ""
     vc = f". {r['veiculo']}" if r.get("veiculo") else ""

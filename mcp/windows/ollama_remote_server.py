@@ -149,7 +149,7 @@ async def consultar_papel(papel: str, instrucao: str, caminho_arquivo: str = "",
 
 @mcp.tool()
 async def consultar_acervo_referencias(pergunta: str, subarea: str = "", k: int = 6, filtro: str = "",
-                                      por_documento: int = 2) -> str:
+                                      por_documento: int = 2, rerank_nuvem: bool = False) -> str:
     """BUSCA na base de conhecimento do acervo 40 - REFERENCIAS (1.945 documentos, uma colecao por
     subarea da taxonomia v2). Devolve trechos com citacao: titulo, ano, veiculo, PAGINA e arquivo.
     Diferente de buscar_similaridade_local, que so REORDENA trechos ja em maos: esta ferramenta busca.
@@ -157,8 +157,15 @@ async def consultar_acervo_referencias(pergunta: str, subarea: str = "", k: int 
     - filtro: SQL sobre metadado, ex.: "natureza = 'norma_manual' AND ano >= 2015"
     - por_documento: maximo de trechos do mesmo arquivo (padrao 2, para o topo nao ser um documento so)
     Ler os k primeiros: a similaridade e cosseno do embedder qwen3-embedding:4b, nao relevancia julgada.
+    - rerank_nuvem (padrao False): reordena os 20 melhores com nemotron-3.5-rerank-8b da NVIDIA.
+      ENVIA os trechos para fora da workstation; so existe para este acervo publico (colecoes ref40_*).
+      Medido em 29/11/2026 (24 perguntas com gabarito, 3 passadas): documento certo em 1o lugar de 18 para
+      22. A 2a linha da resposta diz se foi APLICADO (com a amplitude dos logits; baixa = desconfiar da
+      ordem) ou NAO APLICADO (ex.: HTTP 422 do filtro de conteudo da NVIDIA), caso em que vale a ordem local.
     Acrescentada em 22/11/2026 (item 6 da fila). Ubuntu: ~/ecossistema/bin/consulta_acervo.py."""
     args = [pergunta, "-k", int(k), "--por-documento", int(por_documento)]
+    if rerank_nuvem:
+        args += ["--rerank-nuvem"]
     if subarea:
         args += ["--subarea", subarea]
     if filtro:
