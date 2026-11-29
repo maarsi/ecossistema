@@ -250,8 +250,22 @@ def chamar_nuvem(modelo, prompt, max_tokens, temperatura, provedor="nvidia", esf
                      f"{', '.join(validos)}. A API aceitaria o valor errado sem reclamar e "
                      f"cobraria o esforco padrao, por isso a recusa e local.")
         corpo["reasoning_effort"] = esforco
-    r = requests.post(p["url"], timeout=timeout,
-                      headers={"Authorization": f"Bearer {chave_env(p['chave'])}"}, json=corpo)
+    # 29/11/2026: 502/503/504 e queda de conexao sao transitorios do provedor (22 respostas 504 na
+    # bateria de 28/11, nenhuma repetida). Repete 3 vezes com espera crescente; 4xx nao se repete.
+    for espera in (5, 15, 45, None):
+        try:
+            r = requests.post(p["url"], timeout=timeout,
+                              headers={"Authorization": f"Bearer {chave_env(p['chave'])}"}, json=corpo)
+        except requests.exceptions.ConnectionError as e:
+            if espera is None:
+                sys.exit(f"ERRO nuvem {provedor} em {modelo}: conexao caiu 4 vezes: "
+                         f"{_sem_credencial(str(e))[:200]}")
+            print(f"[llm] {provedor}: conexao caiu, nova tentativa em {espera} s", file=sys.stderr)
+            time.sleep(espera); continue
+        if r.status_code in (502, 503, 504) and espera is not None:
+            print(f"[llm] {provedor}: HTTP {r.status_code}, nova tentativa em {espera} s", file=sys.stderr)
+            time.sleep(espera); continue
+        break
     if r.status_code != 200:
         # O corpo entra na mensagem porque 'HTTP 400' sozinho nao diagnostica nada; passa pela
         # censura antes de sair.

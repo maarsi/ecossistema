@@ -293,7 +293,9 @@ DOC = [
 def suite_doc(m, lim):
     out = []
     for t in DOC[:lim]:
-        txt, s = gerar(m, llm.montar_prompt(t["pergunta"], t["doc"]()), 300, ctx=16384)
+        # 29/11/2026: 300 -> 2048. No Ollama 0.40.19 o qwen3:30b-a3b raciocina 765 a 814 tokens que
+        # nao se desligam; com 300 a resposta era cortada e aparecia como erro do modelo.
+        txt, s = gerar(m, llm.montar_prompt(t["pergunta"], t["doc"]()), 2048, ctx=16384)
         out.append({"tarefa": t["id"], "ok": bool(t["checar"](txt)), "seg": round(s, 1), "detalhe": txt.strip().replace("\n", " ")[:90]})
     return out
 
@@ -480,6 +482,13 @@ def suite_auditoria(m, lim):
     out = []
     for t in AUDIT[:lim]:
         txt, s = gerar(m, _prompt_audit(t), 4096, ctx=16384)
+        # 29/11/2026: chamada que falhou (vazio ou texto de erro do proprio bench) NAO e julgamento do
+        # modelo. Antes contava como "aprovou item defeituoso" ou como falso positivo e inventava erro
+        # de juizo onde houve erro de transporte (caso do deepseek em c_frota_correta, 28/11).
+        if not (txt or "").strip() or re.match(r"^\[(erro|ERRO)", txt.strip()):
+            out.append({"tarefa": t["id"], "ok": None, "seg": round(s, 1),
+                        "detalhe": "FALHA DE CHAMADA (fora dos denominadores): " + (txt or "vazio")[:80]})
+            continue
         if t["defeito"] is None:
             ok = _aprovou(txt)
             det = "aprovou (correto)" if ok else "FALSO POSITIVO: apontou defeito em item correto"
@@ -495,11 +504,13 @@ def suite_auditoria(m, lim):
               " modelo nao leva esse tempo: a requisicao provavelmente nao saiu da maquina e o"
               " texto de erro entrou no lugar da resposta. Conferir antes de ler as notas.",
               flush=True)
-    plantados = [x for x in out if x["tarefa"].startswith("d_")]
-    controles = [x for x in out if x["tarefa"].startswith("c_")]
-    if plantados and controles:
+    falhas = [x for x in out if x["ok"] is None]
+    plantados = [x for x in out if x["tarefa"].startswith("d_") and x["ok"] is not None]
+    controles = [x for x in out if x["tarefa"].startswith("c_") and x["ok"] is not None]
+    if plantados or controles or falhas:
         print(f"           deteccao {sum(x['ok'] for x in plantados)}/{len(plantados)} | "
-              f"falso positivo {sum(not x['ok'] for x in controles)}/{len(controles)}", flush=True)
+              f"falso positivo {sum(not x['ok'] for x in controles)}/{len(controles)} | "
+              f"falha de chamada {len(falhas)}/{len(out)}", flush=True)
     return out
 
 
@@ -557,9 +568,12 @@ if __name__ == "__main__":
             ident = identidade_modelo(m)
             for x in r: x.update({"suite": nome, "modelo": m, "pesos": ident})
             todas += r
-            ac = sum(x["ok"] for x in r)
-            print(f"{nome:10} {m:42} {ac}/{len(r)}  t_medio={sum(x['seg'] for x in r)/len(r):.1f}s  "
-                  f"pesos={ident}  "
-                  + " ".join(("+" if x["ok"] else "-") + x["tarefa"] for x in r), flush=True)
+            validos = [x for x in r if x["ok"] is not None]  # falha de chamada fica fora do denominador
+            ac = sum(bool(x["ok"]) for x in validos)
+            nf = len(r) - len(validos)
+            print(f"{nome:10} {m:42} {ac}/{len(validos)}" + (f" (+{nf} falha de chamada)" if nf else "")
+                  + f"  t_medio={sum(x['seg'] for x in r)/len(r):.1f}s  pesos={ident}  "
+                  + " ".join(("?" if x["ok"] is None else "+" if x["ok"] else "-") + x["tarefa"] for x in r),
+                  flush=True)
     arq = RES / f"{time.strftime('%Y%m%d_%H%M')}_{a.suite}.json"
     arq.write_text(json.dumps(todas, indent=1, ensure_ascii=False), encoding="utf-8"); print("resultados:", arq)

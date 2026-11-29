@@ -9,7 +9,9 @@ chamar_nuvem mudaria a forma da chamada de quem nao pediu nada.
 Regras aplicadas aqui, as da tarefa de 28/11/2026:
   - no minimo 2,0 s entre chamadas (limite gratuito de 40 pedidos/min);
   - 429: espera o Retry-After, ou 30 s, e repete (ate 4 vezes);
-  - 503: repete 3 vezes com espera crescente (5, 15, 45 s);
+  - 503 e 504: repete 3 vezes com espera crescente (5, 15, 45 s) (504 incluido em 29/11/2026: houve
+    22 respostas 504 na Parte C de 28/11, nenhuma repetida);
+  - mensagens de espera vao para stderr, para nao corromper saida --json de quem chama;
   - 404 e 410: NAO repete, devolve o codigo para o chamador registrar e seguir;
   - nenhum texto de erro sai sem passar por llm._sem_credencial.
 """
@@ -67,12 +69,12 @@ def _tentar(fazer_pedido):
         if r.status_code == 429 and n429 < 4:
             n429 += 1
             espera = float(r.headers.get("Retry-After") or 30)
-            print(f"    HTTP 429, esperando {espera:.0f}s (tentativa {n429}/4)", flush=True)
+            print(f"    HTTP 429, esperando {espera:.0f}s (tentativa {n429}/4)", file=sys.stderr, flush=True)
             time.sleep(espera)
             continue
-        if r.status_code == 503 and esperas_503:
+        if r.status_code in (503, 504) and esperas_503:
             espera = esperas_503.pop(0)
-            print(f"    HTTP 503, esperando {espera}s", flush=True)
+            print(f"    HTTP {r.status_code}, esperando {espera}s", file=sys.stderr, flush=True)
             time.sleep(espera)
             continue
         return r.status_code, _censura(r.text), seg, tentativa

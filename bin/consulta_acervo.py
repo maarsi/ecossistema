@@ -11,7 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent)); import indice as ix
 ap = argparse.ArgumentParser(); ap.add_argument("pergunta"); ap.add_argument("--subarea", default="")
 ap.add_argument("-k", type=int, default=6); ap.add_argument("--filtro"); ap.add_argument("--json", action="store_true")
 ap.add_argument("--por-documento", type=int, default=2, help="maximo de trechos do mesmo arquivo")
+ap.add_argument("--rerank-nuvem", action="store_true",
+                help="reordena os 20 melhores com nemotron-3.5-rerank-8b (NVIDIA). ENVIA os trechos para fora")
 a = ap.parse_args()
+# --rerank-nuvem (29/11/2026, decisao de Mateus): so acervo PUBLICO. Este script so le colecoes ref40_*
+# (acervo 40 - REFERENCIAS, literatura publicada), cuja lista de exclusao Mateus revisou em 22/11 (nenhuma
+# exclusao). Medido em 28/11 no Anuario DER-PR: acerto@1 50,0 -> 57,1% e @5 75,0 -> 85,7%, 3 passadas,
+# desvio zero, ~3,5 s a mais por consulta. CANDIDATO, desligado por padrao. Falha da nuvem -> ordem local.
+N_CAND = 20 if a.rerank_nuvem else a.k
 disp = sorted(p.name for p in ix.BASE.glob("ref40_*") if (p / "trechos.lance").exists())
 alvo = [f"ref40_{s.strip()}" for s in a.subarea.split(",") if s.strip()] or disp
 falta = [c for c in alvo if c not in disp]
@@ -24,7 +31,7 @@ for c in alvo:
     try: t = t.distance_type("cosine")
     except AttributeError: t = t.metric("cosine")
     if a.filtro: t = t.where(a.filtro, prefilter=True)
-    for r in t.limit(a.k * 3).to_list():
+    for r in t.limit(N_CAND * 3).to_list():
         r.pop("vetor", None); r["colecao"] = c[6:]; r["similaridade"] = round(1 - r.pop("_distance"), 4); res.append(r)
 res.sort(key=lambda r: -r["similaridade"]); vistos, out, paginas = {}, [], set()
 for r in res:
@@ -34,7 +41,18 @@ for r in res:
     if chave_pag in paginas: continue
     if vistos.get(r["arquivo"], 0) < a.por_documento:
         vistos[r["arquivo"]] = vistos.get(r["arquivo"], 0) + 1; out.append(r); paginas.add(chave_pag)
-    if len(out) == a.k: break
+    if len(out) == N_CAND: break
+if a.rerank_nuvem and out:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench")); import nv_api
+    st, resp, seg, tent = nv_api.rerank(a.pergunta, [r["trecho"] for r in out])
+    if st == 200 and isinstance(resp, dict) and resp.get("rankings"):
+        ordem = [(x["index"], x["logit"]) for x in resp["rankings"]]
+        for i, lg in ordem: out[i]["logit_rerank"] = round(lg, 4)
+        out = [out[i] for i, _ in sorted(ordem, key=lambda z: -z[1])]
+        print(f"[rerank-nuvem] {len(ordem)} trechos reordenados em {seg:.1f} s", file=sys.stderr)
+    else:
+        print(f"[rerank-nuvem] FALHOU (HTTP {st}); mantida a ordem local", file=sys.stderr)
+out = out[:a.k]
 if a.json:
     print(json.dumps(out, ensure_ascii=False, default=str)); sys.exit()
 print(f"{len(alvo)} colecoes consultadas, {len(out)} trechos\n")
