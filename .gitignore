@@ -5,6 +5,12 @@
 !/bench/
 !/config/
 !/mcp/
+# conhecimento/ guarda a base de pratica APROVADA pelo Mateus (29/11/2026). Entra no git porque e
+# conhecimento generalizado, sem nome de cliente, de projeto nem de pessoa, conferido por
+# /mnt/nvme_lexar/base_pratica_20261129/montar_base.py antes de gravar. As PROPOSTAS ficam fora do
+# repositorio, em /mnt/nvme_lexar/base_pratica_20261129/pratica_propostas.jsonl, e so entram aqui
+# depois de aprovadas, entrada por entrada.
+!/conhecimento/
 !/CLAUDE.md
 !/AGENTS.md
 !/instrucoes_claude.txt

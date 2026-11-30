@@ -179,6 +179,7 @@ async def consultar_acervo_referencias(pergunta: str, subarea: str = "", k: int 
 @mcp.tool()
 async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = "",
                                     responder: bool = True, sem_rerank: bool = False,
+                                    pratica: bool = False,
                                     background: bool | None = None) -> str:
     """PROBLEMA DE PESQUISA no acervo 40 - REFERENCIAS: para a pergunta que a busca por termo NAO
     resolve ("qual e o metodo mais adequado para...", "como garantir que...", "como validar...").
@@ -205,6 +206,15 @@ async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = ""
     - subarea: vazio busca nas 22 colecoes; ou chaves separadas por virgula.
     - responder=False: devolve a lista de paginas sem escrever a resposta (mais rapido).
     - sem_rerank=True: fica na ordem local de similaridade, sem mandar os trechos para a NVIDIA.
+    - pratica=True (PROPOSTO em 29/11/2026, ainda a aprovar): abre pela BASE DE PRATICA de
+      consultoria e so depois vai a literatura, usando os termos de literatura da pratica achada
+      para procurar APOIO ou CONTRADICAO, e responde em quatro secoes (o que fazer, apoio e limites
+      na literatura, cuidados, lacunas). Existe porque as 13 respostas com 171 citacoes conferidas
+      da versao da tarde nao resolveram os problemas do Mateus: o que resolve e pratica de
+      consultoria, que nao esta escrita no acervo. Pratica ainda nao aprovada por ele aparece
+      marcada "(a aprovar)". FRONTEIRA DE DADOS deste parametro: so vao a nuvem as entradas
+      APROVADAS pelo Mateus e as de MEDICAO do proprio ecossistema; entrada generalizada do acervo
+      de projetos fica retida e volta em bloco escrito pelo codigo, sem passar por modelo.
     - background: deixe em branco e a ferramenta decide (com responder=True vai para background,
       porque passa dos 45 s). background=True devolve job_id na hora, para acompanhar com
       consultar_job_ubuntu; background=False forca o primeiro plano, com teto de 170 s.
@@ -225,7 +235,11 @@ async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = ""
         args += ["--subarea", subarea]
     if sem_rerank:
         args.append("--sem-rerank")
-    if responder:
+    if pratica:
+        # --pratica ja implica a busca em dois niveis e a resposta, e dispensa o passo de
+        # suficiencia pelo mesmo motivo de --responder.
+        args += ["--pratica", "--sem-suficiencia"]
+    elif responder:
         # --responder ja implica a busca em dois niveis e dispensa o passo de suficiencia, que em
         # 13 de 13 perguntas devolveu "cobre_em_parte" e nao discriminou nada. O que informa a
         # cobertura agora e a secao "Lacunas" da propria resposta.
@@ -239,7 +253,9 @@ async def pesquisar_problema_acervo(pergunta: str, k: int = 8, subarea: str = ""
     # medida fica acima de 100 s, perto do teto de primeiro plano (SSH_TIMEOUT_S, 170 s, abaixo
     # dos 240 s do Claude Desktop), e por isso o padrao vai para background: job_id na hora e
     # resultado inteiro depois, em vez de risco de estouro no meio da escrita da resposta.
-    em_fundo = bool(responder) if background is None else bool(background)
+    # Com pratica=True tambem vai para background: a mediana medida em 29/11 foi de 50 s por
+    # pergunta (minimo 41, maximo 98) e o primeiro plano tem teto de 170 s.
+    em_fundo = bool(responder or pratica) if background is None else bool(background)
     return await loop.run_in_executor(_POOL, _executar_job, cmd, "transporte", "bash",
                                       "pesquisa_problema", "", em_fundo, SSH_TIMEOUT_S)
 

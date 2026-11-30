@@ -28,9 +28,20 @@ publicada, lista de exclusao revisada por Mateus em 22/11/2026). Saem da worksta
 pergunta, as subconsultas e os trechos candidatos. Decisao de Mateus em 29/11/2026. Nao usar este
 script com pergunta que contenha dado de cliente.
 
+  f) PRATICA PRIMEIRO (--pratica, acrescentado em 29/11/2026): busca na base de pratica de
+     consultoria (~/ecossistema/conhecimento/pratica.jsonl mais as propostas), usa os
+     termos_literatura da pratica achada como consultas a literatura, e responde em quatro secoes
+     (o que fazer, apoio e limites na literatura, cuidados, lacunas), dizendo quando a literatura
+     CONTRADIZ a pratica. A pratica tem prioridade sobre a literatura.
+     Fronteira de dados deste modo: so vao a nuvem as entradas aprovadas e as de medicao do
+     proprio ecossistema; proposta vinda da analise do acervo de projetos fica retida e aparece em
+     bloco escrito por codigo.
+
 Uso:
   pesquisa_problema.py "<pergunta>" [-k 8] [--json] [--subarea a,b] [--sem-rerank]
                        [--sem-decomposicao] [--sem-suficiencia] [--log arquivo.jsonl]
+  pesquisa_problema.py "<pergunta>" --pratica
+  pesquisa_problema.py "<pergunta>" --pratica --pratica-excluir-fonte Mateus   (medicao hold-out)
 """
 import argparse
 import json
@@ -850,8 +861,44 @@ def verificar_citacoes(texto, entregues):
             motivo = ("numero de pagina ausente na citacao" if pag is None else
                       f"nenhuma pagina {pag} entregue com titulo parecido")
             orfas.append({"citacao": c, "pagina": pag, "motivo": motivo})
+    fora = _citacoes_fora_do_formato(texto, entregues)
     return (not orfas), {"citacoes": len(achadas) + len(orfas), "conferidas": len(achadas),
-                         "orfas": orfas}
+                         "orfas": orfas, "fora_do_formato": fora}
+
+
+_CITACAO_PARENTESE = re.compile(r"\(([^()\n]{6,240})\)")
+
+
+def _citacoes_fora_do_formato(texto, entregues):
+    """Referencia a pagina entregue escrita entre PARENTESES em vez de colchetes.
+
+    MEDIDO em 29/11/2026 na versao de producao do modo pratica: numa das 13 respostas o modelo
+    escreveu as referencias de literatura entre parenteses ("(Travel Estimation Techniques for
+    Urban Planning, p. 161)"). A conferencia, que so le colchetes, achou ZERO citacao e disse
+    "nenhuma orfa", que e o pior resultado possivel para uma verificacao, e e o MESMO defeito
+    registrado a tarde com o rotulo dentro do colchete.
+    Por que isto nao entra como citacao nem como orfa: no modo pratica o parentese e o formato da
+    FONTE DA PRATICA ("(MAT02, Mateus, 29/11/2026)"), que nao tem pagina para conferir. Entao o
+    que esta funcao faz e contar separadamente o parentese que PARECE citacao de literatura, isto
+    e que casa com o titulo e a pagina de um bloco entregue. Isso informa sem acusar falso."""
+    achadas = []
+    for bruto in _CITACAO_PARENTESE.findall(texto or ""):
+        c = bruto.strip()
+        mp = _PAGINA_NA_CITACAO.search(c)
+        if not mp:
+            continue
+        pag = int(mp.group(1))
+        chave = _chave_titulo(re.split(r",|\bp+[\s.]*\d", c)[0])
+        if not chave:
+            continue
+        for e in entregues:
+            if e["pagina"] != pag or not e["chave"]:
+                continue
+            comuns = len(set(chave) & set(e["chave"]))
+            if comuns >= max(1, min(len(chave), len(e["chave"])) // 2):
+                achadas.append({"citacao": c, "pagina": pag, "arquivo": e["arquivo"]})
+                break
+    return achadas
 
 
 def responder(pergunta, cands, ctx_max=0, temperatura=0.2, tentativas_max=2):
@@ -901,12 +948,303 @@ def responder(pergunta, cands, ctx_max=0, temperatura=0.2, tentativas_max=2):
             "segundos": round(sum(t["segundos"] for t in tentativas), 2)}
 
 
+# ------------------------------------------------- g) PRATICA primeiro (decisao de 29/11/2026)
+# Por que existe este modo. As 13 respostas com 171 citacoes conferidas da versao anterior nao
+# resolveram os problemas do Mateus: o ponto central da resposta dele aparecia, no maximo em parte,
+# em 4 de 13. O que resolve e saber de PRATICA de consultoria, que nao esta escrita no acervo. Dai a
+# ordem deste modo: primeiro a base de pratica, depois a literatura, usando os termos da pratica
+# achada para procurar APOIO ou CONTRADICAO. Quando a literatura contradiz a pratica, isso e dito
+# com a citacao, porque e o contraditorio que interessa.
+#
+# FRONTEIRA DE DADOS, que manda neste modo. Entrada de pratica vai para a nuvem SO quando:
+#   a) status == "aprovada" (o Mateus aprovou), ou
+#   b) a fonte e medicao do proprio ecossistema (material nosso, publico, ja registrado no
+#      CLAUDE.md).
+# Proposta vinda da analise do acervo de projetos (material de cliente, mesmo generalizado) NAO vai
+# a nuvem antes da aprovacao. Ela continua sendo achada, e o resultado a mostra em bloco escrito
+# POR CODIGO, nunca pelo modelo. Os termos_literatura dela sao usados na busca, que e local
+# (embedder em Ollama nesta maquina) e nao sai da workstation.
+ARQUIVOS_PRATICA = (
+    Path.home() / "ecossistema" / "conhecimento" / "pratica.jsonl",          # aprovadas
+    Path("/mnt/nvme_lexar/base_pratica_20261129/pratica_propostas.jsonl"),   # propostas
+)
+PRATICAS_NA_RESPOSTA = 3     # quantas entradas de pratica entram na resposta
+LIMIAR_PRATICA = 0.45        # cosseno minimo para a pratica ser considerada pertinente
+TERMOS_POR_PRATICA = 3       # quantos termos_literatura de cada pratica viram consulta
+MAX_CONSULTAS_PRATICA = 13   # teto de consultas a literatura, para custar o mesmo que a v2
+FONTE_MEDICAO = "medicao do ecossistema"
+_cache_vetores_pratica = {}
+
+
+def carregar_pratica(arquivos=None, excluir_fonte=""):
+    """Le a base de pratica dos arquivos JSONL. Devolve (entradas, diagnostico).
+
+    excluir_fonte: quando preenchido, toda entrada cuja fonte CONTENHA esse texto fica fora. E o
+    que torna possivel medir sem vazamento: as 13 respostas do Mateus sao o gabarito, entao a
+    medicao roda com --pratica-excluir-fonte "Mateus", sem as entradas que saem delas. Sem isso o
+    teste responderia copiando a prova.
+    """
+    entradas, lidos, faltando = [], [], []
+    for cam in (arquivos or ARQUIVOS_PRATICA):
+        cam = Path(cam)
+        if not cam.exists():
+            faltando.append(str(cam))
+            continue
+        n = 0
+        for linha in cam.read_text(encoding="utf-8").splitlines():
+            linha = linha.strip()
+            if not linha:
+                continue
+            e = json.loads(linha)
+            if excluir_fonte and excluir_fonte.lower() in str(e.get("fonte", "")).lower():
+                continue
+            entradas.append(e)
+            n += 1
+        lidos.append({"arquivo": str(cam), "entradas": n})
+    diag = {"arquivos": lidos, "faltando": faltando, "excluido": excluir_fonte,
+            "total": len(entradas)}
+    return entradas, diag
+
+
+def pode_ir_a_nuvem(e):
+    """Regra da fronteira de dados deste modo, em um lugar so (ver o comentario da secao)."""
+    return (str(e.get("status", "")).strip().lower() == "aprovada"
+            or str(e.get("fonte", "")).strip().lower().startswith(FONTE_MEDICAO))
+
+
+def _texto_para_embutir(e):
+    """O que vai ao embedder, CALIBRADO POR MEDICAO em 29/11/2026.
+
+    A consulta e um problema, entao o campo "problema" entra tres vezes e o "quando_vale" entra,
+    porque e ele que diz a situacao de uso. Cinco variantes foram medidas
+    (base_pratica_20261129/logs/calibrar_busca_pratica.py) contra as 10 perguntas do Mateus que
+    tem entrada correspondente na base de hold-out, com a entrada esperada escolhida a mao antes
+    de ver o resultado:
+      problema x2 + pratica ............... 3 de 10 no top 3, posicao media 8,7
+      problema so ......................... 2 de 10, 8,0
+      pratica so .......................... 3 de 10, 19,6
+      problema + quando_vale .............. 7 de 10, 6,2 (top 5: 8 de 10)
+      problema x3 + quando_vale + pratica . 7 de 10, 5,2 (top 5: 7 de 10)  <- esta
+    Criterio declarado antes: top 3, que e o que o modo entrega; empate decidido pela posicao
+    media. RESSALVA que anda com este numero: a calibracao usou as MESMAS 13 perguntas da medicao
+    e um gabarito meu de 10 itens, logo e escolha entre duas variantes empatadas, nao prova de
+    desempenho."""
+    p = str(e.get("problema", ""))
+    return (p + " " + p + " " + p + " " + str(e.get("quando_vale", "")) + " "
+            + str(e.get("pratica", "")))[:2000]
+
+
+def vetores_da_pratica(base):
+    """Embute a base uma vez por execucao. Base pequena (dezenas de entradas), em memoria."""
+    chave = tuple(e.get("id") for e in base)
+    if chave not in _cache_vetores_pratica:
+        _cache_vetores_pratica[chave] = ix.embed([_texto_para_embutir(e) for e in base])
+    return _cache_vetores_pratica[chave]
+
+
+def _cosseno(a, b):
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(x * x for x in b) ** 0.5
+    return (sum(x * y for x, y in zip(a, b)) / (na * nb)) if na and nb else 0.0
+
+
+def buscar_pratica(pergunta, base, n=PRATICAS_NA_RESPOSTA, limiar=LIMIAR_PRATICA, vetor=None):
+    """Devolve (achadas, todas_ordenadas). Busca em memoria: a base e pequena e nao justifica
+    colecao propria no LanceDB, que acrescentaria um indice para manter e um ponto de divergencia
+    com o arquivo JSONL que o Mateus aprova."""
+    if not base:
+        return [], []
+    vs = vetores_da_pratica(base)
+    v = (vetor if vetor is not None else ix.embed([pergunta])[0])
+    marcadas = []
+    for e, ve in zip(base, vs):
+        e = dict(e)
+        e["similaridade"] = round(_cosseno(v, ve), 4)
+        marcadas.append(e)
+    marcadas.sort(key=lambda e: -e["similaridade"])
+    return [e for e in marcadas[:n] if e["similaridade"] >= limiar], marcadas
+
+
+_PT_MARCA = re.compile(r"(?<![A-Za-z])(de|da|do|das|dos|em|por|com|para|ao|na|no|nao)"
+                       r"(?![A-Za-z])", re.I)
+
+
+def _lingua_do_termo(t):
+    """Rotulo informativo (aparece no log e na impressao), nao decide nada no fluxo."""
+    return "pt" if (_PT_MARCA.search(t) or any(ord(c) > 127 for c in t)) else "en"
+
+
+def consultas_da_pratica(pergunta, achadas, por_pratica=TERMOS_POR_PRATICA,
+                         teto=MAX_CONSULTAS_PRATICA):
+    """Monta as consultas a literatura a partir dos termos_literatura das praticas achadas.
+
+    Substitui a decomposicao por modelo quando ha pratica: os termos ja foram escritos no
+    vocabulario do metodo, nas duas linguas, e sao DETERMINISTICOS, o que corrige a ressalva mais
+    forte do fluxo anterior (a decomposicao por modelo nao se repete entre execucoes)."""
+    consultas = [{"id": "original", "texto": pergunta, "foco": "pergunta original", "lingua": "pt"}]
+    vistos = set()
+    for e in achadas:
+        for i, t in enumerate(list(e.get("termos_literatura") or [])[:por_pratica], 1):
+            t = str(t).strip()
+            if not t or t.lower() in vistos or len(consultas) >= teto:
+                continue
+            vistos.add(t.lower())
+            consultas.append({"id": f"{e.get('id','p')}t{i}", "texto": t,
+                              "foco": f"termo de literatura da pratica {e.get('id')}",
+                              "lingua": _lingua_do_termo(t)})
+    return consultas
+
+
+PROMPT_PRATICA = """Voce e assistente de um engenheiro de transportes ESPECIALISTA e consultor. Ele
+conhece a teoria. O que vale para ele e a PRATICA de consultoria, e ela vem primeiro.
+
+PROBLEMA DELE:
+{pergunta}
+
+PRATICA DA BASE (tem PRIORIDADE sobre a literatura; use o texto como esta, nao o reescreva por
+teoria):
+{praticas}
+
+MATERIAL DO ACERVO (literatura; as unicas fontes que voce pode citar; cada bloco e uma pagina):
+{paginas}
+
+Escreva a resposta em portugues do Brasil, em QUATRO secoes, com estes titulos exatos, entre 250 e
+500 palavras no total:
+
+1) O que fazer
+   A pratica, em passos curtos, na ordem de execucao, com a fonte dela entre parenteses no fim de
+   cada passo ou do bloco. Pratica com status "proposta" leva a marca "(a aprovar)" junto da fonte.
+   Se houver mais de uma pratica, diga qual se aplica a este problema e por que.
+
+2) Apoio e limites na literatura
+   O que o material do acervo CONFIRMA da pratica e o que ele LIMITA, com citacao
+   [Titulo, ano, p. N] em cada afirmacao, copiando titulo e ano do cabecalho do bloco.
+   A citacao de literatura vai sempre entre COLCHETES, nunca entre parenteses: o parentese e so
+   para a fonte da pratica. Citacao entre parenteses nao e conferida pelo sistema.
+   Se a literatura CONTRADIZ a pratica, diga isso de forma direta, com a citacao: comece a frase
+   com "CONTRADICAO:". Nao suavize e nao escolha um lado; apresente o conflito.
+   Se o material nao trata da pratica, escreva "o material entregue nao trata desta pratica".
+
+3) Cuidados
+   Os cuidados da pratica, mais o que a literatura acrescentar, com citacao quando vier dela.
+
+4) Lacunas
+   O que nem a pratica nem o material cobrem, uma linha por lacuna.
+
+PROIBIDO:
+- citar obra, norma, autor ou numero de pagina que NAO esteja nos blocos de literatura acima,
+  mesmo que voce conheca a fonte. O que so existe fora do material vai para "Lacunas";
+- contradizer a pratica por conta propria, sem citacao do material entregue;
+- usar travessao (o caractere de traco longo) em qualquer lugar do texto;
+- repetir o enunciado do problema ou escrever teoria geral."""
+
+
+def montar_praticas(praticas):
+    """Blocos de pratica para o prompt. So entram as que podem ir a nuvem; o chamador filtra."""
+    blocos = []
+    for e in praticas:
+        marca = " (a aprovar)" if str(e.get("status")).lower() != "aprovada" else ""
+        blocos.append(
+            f"[pratica {e.get('id')}] fonte: {e.get('fonte')}{marca}\n"
+            f"problema: {e.get('problema')}\n"
+            f"o que fazer: {e.get('pratica')}\n"
+            f"quando vale: {e.get('quando_vale')}\n"
+            f"quando nao vale: {e.get('quando_nao_vale')}\n"
+            f"cuidados: {e.get('cuidados')}")
+    if blocos:
+        return "\n\n".join(blocos)
+    # MEDIDO em 29/11/2026, defeito achado na rodada 2 do hold-out: quando nao havia pratica
+    # autorizada, este bloco dizia "nenhuma pratica desta base pode ir a nuvem" e o modelo tratou
+    # a FRASE como se fosse a pratica, escrevendo "a orientacao de nuvem e restricao da base" na
+    # secao 1 e rotulando passos tirados da literatura como pratica "a aprovar". O texto passou a
+    # ser instrucao, e nao conteudo.
+    return ("NENHUMA pratica autorizada para este problema. Isto e uma instrucao, nao conteudo: "
+            "nao invente pratica, nao chame literatura de pratica e nao comente a restricao. Na "
+            "secao 1 escreva exatamente 'A base de pratica nao tem entrada para este problema.' e "
+            "siga para a secao 2, que sai so da literatura.")
+
+
+def bloco_retidas(retidas):
+    """Texto escrito POR CODIGO, nunca pelo modelo, das praticas que nao podem ir a nuvem.
+
+    Elas foram achadas pela busca local e sao mostradas aqui porque o destino deste texto e a
+    maquina do Mateus, nao a nuvem. Nenhuma palavra deste bloco entrou em prompt de nuvem."""
+    if not retidas:
+        return ""
+    partes = ["[pratica retida da nuvem, a aprovar] " + str(len(retidas))
+              + " entrada(s) da base casaram com este problema e NAO foram enviadas ao modelo, "
+                "porque sao proposta vinda da analise do acervo de projetos. O texto abaixo foi "
+                "escrito pelo codigo, direto da base, e nao passou por modelo nenhum:"]
+    for e in retidas:
+        partes.append(
+            f"  {e.get('id')} (similaridade {e.get('similaridade')}, fonte: {e.get('fonte')})\n"
+            f"  problema: {e.get('problema')}\n"
+            f"  o que fazer: {e.get('pratica')}\n"
+            f"  quando vale: {e.get('quando_vale')}\n"
+            f"  quando nao vale: {e.get('quando_nao_vale')}\n"
+            f"  cuidados: {e.get('cuidados')}")
+    return "\n".join(partes)
+
+
+def responder_pela_pratica(pergunta, praticas_nuvem, cands, ctx_max=0, temperatura=0.2,
+                           tentativas_max=2):
+    """Mesma mecanica do responder(), com o prompt da pratica e a MESMA conferencia de citacao.
+
+    A conferencia e a de codigo que ja existia: toda citacao tem de casar com pagina entregue. O
+    bloco de pratica nao gera citacao de pagina, e por isso nao atrapalha a conferencia: a fonte da
+    pratica e um nome de pessoa ou de medicao, sem numero de pagina nem ano de quatro digitos."""
+    usados, fora, _ = cortar_por_orcamento(cands, pergunta, ctx_max)
+    paginas, entregues = montar_paginas(usados)
+    prompt = PROMPT_PRATICA.format(pergunta=pergunta, praticas=montar_praticas(praticas_nuvem),
+                                   paginas=paginas)
+    est = llm.estimar_tokens(prompt)
+    tentativas, texto, ver, ok = [], "", {}, False
+    for n in range(1, tentativas_max + 1):
+        p = prompt if n == 1 else (
+            prompt + "\n\nATENCAO: na tentativa anterior voce citou fonte que NAO esta no material "
+            "de literatura acima: " + "; ".join(f"[{o['citacao']}]" for o in ver["orfas"][:6])
+            + ". Reescreva usando SOMENTE os blocos numerados de literatura, com titulo, ano e "
+              "pagina exatamente como no cabecalho de cada bloco. O que so existe fora do material "
+              "vai para Lacunas, sem citacao.")
+        texto, seg, modelo = _chamar_raciocinio(p, max_tokens=TOKENS_RESPOSTA,
+                                                temperatura=temperatura)
+        texto = (texto or "").strip()
+        ok, ver = verificar_citacoes(texto, entregues)
+        tentativas.append({"tentativa": n, "segundos": round(seg, 2), "modelo": modelo,
+                           "citacoes": ver["citacoes"], "orfas": len(ver["orfas"]),
+                           "aprovada": ok,
+                           "citacoes_orfas": [o["citacao"] for o in ver["orfas"]],
+                           "caracteres": len(texto)})
+        if ok:
+            break
+    aviso = ""
+    if not ok:
+        aviso = ("[verificacao] REPROVADA: " + str(len(ver["orfas"])) + " citacao(oes) sem pagina "
+                 "correspondente no material entregue ao modelo ("
+                 + "; ".join(f"[{o['citacao']}]" for o in ver["orfas"][:4]) + "). Isto confere "
+                 "CITACAO, nao conteudo.")
+    return {"texto": texto, "aprovada": ok, "aviso": aviso, "verificacao": ver,
+            "tentativas": tentativas, "paginas_entregues": entregues,
+            "tokens_insumo_estimados": est,
+            "paginas_fora_por_orcamento": [{"titulo": r.get("titulo"), "pagina": r.get("pagina")}
+                                           for r in fora],
+            "segundos": round(sum(t["segundos"] for t in tentativas), 2)}
+
+
+def contradicoes(texto):
+    """Lista as frases marcadas com CONTRADICAO: pelo modelo. E o que o Mateus quer ver primeiro."""
+    return [re.sub(r"\s+", " ", m.group(1)).strip()
+            for m in re.finditer(r"CONTRADICAO:\s*(.+?)(?:\n\n|\n(?=\d\))|$)", texto or "", re.S)]
+
+
 # ------------------------------------------------------------------------------------ fluxo
 def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor_pergunta=True,
               avaliar_suficiencia=True, max_candidatos=MAX_CANDIDATOS, temperatura=0.2,
               dois_niveis=False, filtrar_estrutura=True, documentos=DOCUMENTOS_NIVEL2,
               paginas_por_documento=PAGINAS_POR_DOCUMENTO, vizinhas=VIZINHAS,
-              gerar_resposta=False):
+              gerar_resposta=False,
+              usar_pratica=False, arquivos_pratica=None, excluir_fonte_pratica="",
+              n_praticas=PRATICAS_NA_RESPOSTA, limiar_pratica=LIMIAR_PRATICA):
     t_inicio = time.monotonic()
     tempos = {}
     disp = colecoes_disponiveis()
@@ -917,20 +1255,60 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
     if not alvo:
         sys.exit("ERRO: nenhuma colecao ref40_* indexada.")
 
+    # a0) PRATICA PRIMEIRO (modo --pratica). Busca local; nada sai da maquina neste passo.
+    pratica = {}
+    praticas_nuvem, praticas_retidas, achadas = [], [], []
+    if usar_pratica:
+        t0 = time.monotonic()
+        base, diag_base = carregar_pratica(arquivos_pratica, excluir_fonte_pratica)
+        achadas, todas = buscar_pratica(pergunta, base, n=n_praticas, limiar=limiar_pratica)
+        praticas_nuvem = [e for e in achadas if pode_ir_a_nuvem(e)]
+        praticas_retidas = [e for e in achadas if not pode_ir_a_nuvem(e)]
+        pratica = {"base": diag_base, "achadas": [
+            {"id": e["id"], "similaridade": e["similaridade"], "status": e["status"],
+             "fonte": e["fonte"], "problema": e["problema"], "nuvem": pode_ir_a_nuvem(e)}
+            for e in achadas],
+            "proximas": [{"id": e["id"], "similaridade": e["similaridade"]} for e in todas[:8]],
+            "retidas": len(praticas_retidas),
+            "aviso": ""}
+        if not achadas:
+            pratica["aviso"] = (f"[pratica] NENHUMA entrada da base passou do limiar "
+                                f"{limiar_pratica} (melhor "
+                                f"{todas[0]['similaridade'] if todas else 0}): a resposta vai sair "
+                                f"so da literatura, pelo caminho da decomposicao")
+        elif not praticas_nuvem:
+            pratica["aviso"] = (f"[pratica] {len(praticas_retidas)} entrada(s) achada(s), NENHUMA "
+                                f"podendo ir a nuvem (proposta do acervo de projetos, a aprovar): a "
+                                f"resposta do modelo sai so da literatura e a pratica achada vem "
+                                f"em bloco escrito pelo codigo, no fim")
+        else:
+            pratica["aviso"] = (f"[pratica] {len(praticas_nuvem)} entrada(s) na resposta"
+                                + (f" e {len(praticas_retidas)} retida(s) da nuvem"
+                                   if praticas_retidas else ""))
+        tempos["pratica"] = round(time.monotonic() - t0, 2)
+
     # a) DECOMPOR
+    # Com pratica achada, as consultas a literatura vem dos termos_literatura dela, e a chamada de
+    # nuvem da decomposicao NAO acontece: os termos ja estao no vocabulario do metodo, nas duas
+    # linguas, e sao deterministicos. Sem pratica achada, cai no caminho de antes.
     subconsultas, tentativas = [], []
     suficiencia = []
-    if decompor_pergunta:
-        t0 = time.monotonic()
-        d, tentativas = decompor(pergunta, temperatura)
-        tempos["decompor"] = round(time.monotonic() - t0, 2)
-        subconsultas = d["subconsultas"]
-        suficiencia = d["suficiencia"]
-
-    consultas = [{"id": "original", "texto": pergunta, "foco": "pergunta original", "lingua": "pt"}]
-    for n, s in enumerate(subconsultas, 1):
-        consultas.append({"id": f"s{n}pt", "texto": s["pt"], "foco": s["foco"], "lingua": "pt"})
-        consultas.append({"id": f"s{n}en", "texto": s["en"], "foco": s["foco"], "lingua": "en"})
+    if usar_pratica and achadas:
+        consultas = consultas_da_pratica(pergunta, achadas)
+        suficiencia = [f"a pratica {e['id']} precisa de apoio ou de contradicao na literatura"
+                       for e in achadas]
+    else:
+        if decompor_pergunta:
+            t0 = time.monotonic()
+            d, tentativas = decompor(pergunta, temperatura)
+            tempos["decompor"] = round(time.monotonic() - t0, 2)
+            subconsultas = d["subconsultas"]
+            suficiencia = d["suficiencia"]
+        consultas = [{"id": "original", "texto": pergunta, "foco": "pergunta original",
+                      "lingua": "pt"}]
+        for n, s in enumerate(subconsultas, 1):
+            consultas.append({"id": f"s{n}pt", "texto": s["pt"], "foco": s["foco"], "lingua": "pt"})
+            consultas.append({"id": f"s{n}en", "texto": s["en"], "foco": s["foco"], "lingua": "en"})
 
     # b) BUSCAR (nivel 1)
     t0 = time.monotonic()
@@ -989,7 +1367,12 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
 
     # e) JULGAR SUFICIENCIA
     veredito = {"veredito": "nao_avaliado", "lacunas": [], "comentario": "nao pedido"}
-    if avaliar_suficiencia and top:
+    if usar_pratica:
+        # No modo pratica o veredito de suficiencia nao entra: ele foi calibrado em 29/11 e acertou
+        # 1 de 2 controles (nunca diz "cobre"), e aqui a secao "Lacunas" da resposta faz o papel com
+        # mais detalhe. Economiza tambem uma chamada de nuvem por pergunta.
+        veredito["comentario"] = "nao pedido no modo pratica (a secao Lacunas faz o papel)"
+    elif avaliar_suficiencia and top:
         t0 = time.monotonic()
         veredito = julgar_suficiencia(pergunta, suficiencia or [pergunta], top[:8])
         tempos["suficiencia"] = round(time.monotonic() - t0, 2)
@@ -998,13 +1381,23 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
     resposta = {}
     if gerar_resposta and top:
         t0 = time.monotonic()
-        resposta = responder(pergunta, top,
-                             ctx_max=llm.PAPEIS[PAPEL_RACIOCINIO].get("ctx_max", 0),
-                             temperatura=temperatura)
+        if usar_pratica and achadas:
+            resposta = responder_pela_pratica(
+                pergunta, praticas_nuvem, top,
+                ctx_max=llm.PAPEIS[PAPEL_RACIOCINIO].get("ctx_max", 0), temperatura=temperatura)
+            resposta["contradicoes"] = contradicoes(resposta["texto"])
+            resposta["bloco_retidas"] = bloco_retidas(praticas_retidas)
+            resposta["praticas_na_nuvem"] = [e["id"] for e in praticas_nuvem]
+            resposta["praticas_retidas"] = [e["id"] for e in praticas_retidas]
+        else:
+            resposta = responder(pergunta, top,
+                                 ctx_max=llm.PAPEIS[PAPEL_RACIOCINIO].get("ctx_max", 0),
+                                 temperatura=temperatura)
         tempos["responder"] = round(time.monotonic() - t0, 2)
 
     return {"pergunta": pergunta,
             "colecoes": len(alvo),
+            "pratica": pratica,
             "nivel2": nivel2,
             "estrutura_fora": [{"arquivo": r["arquivo"], "pagina": r["pagina"],
                                 "classe": r["classe"],
@@ -1041,6 +1434,16 @@ def imprimir(res):
           f"descartados por ruido ({res['candidatos']['taxa_ruido']:.1%}), "
           f"{res['candidatos']['reordenados']} reordenados")
     print(res["rerank"]["aviso"])
+    pr = res.get("pratica") or {}
+    if pr:
+        print("\nBASE DE PRATICA: " + pr["aviso"])
+        print(f"  {pr['base']['total']} entrada(s) lida(s)"
+              + (f", fonte excluida: '{pr['base']['excluido']}' (hold-out)"
+                 if pr["base"].get("excluido") else ""))
+        for a in pr["achadas"]:
+            print(f"  {a['similaridade']:.3f} [{a['id']}] {a['status']}"
+                  + ("" if a["nuvem"] else " RETIDA DA NUVEM")
+                  + f" | {a['fonte']}\n        {a['problema'][:100]}")
     n2 = res.get("nivel2") or {}
     if n2:
         print(f"\nDOIS NIVEIS: {n2.get('documentos_vistos', 0)} documentos vistos pelo nivel 1, "
@@ -1090,6 +1493,13 @@ def imprimir(res):
         if rp.get("aviso"):
             print(rp["aviso"])
         print(rp["texto"])
+        if rp.get("bloco_retidas"):
+            print()
+            print(rp["bloco_retidas"])
+        if rp.get("contradicoes"):
+            print(f"\n[contradicoes apontadas: {len(rp['contradicoes'])}]")
+            for c in rp["contradicoes"]:
+                print(f"  {c[:300]}")
         v = rp["verificacao"]
         print(f"\n[verificacao de citacoes] {v['conferidas']} de {v['citacoes']} citacoes casam "
               f"com pagina entregue ao modelo; "
@@ -1140,6 +1550,21 @@ def main():
     ap.add_argument("--responder", action="store_true",
                     help="escreve a RESPOSTA ao problema com citacao por afirmacao e confere as "
                          "citacoes por codigo (papel de nuvem; implica --dois-niveis)")
+    ap.add_argument("--pratica", action="store_true",
+                    help="busca PRIMEIRO na base de pratica e so depois a literatura, usando os "
+                         "termos_literatura da pratica achada para procurar apoio ou contradicao "
+                         "(implica --dois-niveis e --responder; decisao do Mateus de 29/11/2026)")
+    ap.add_argument("--pratica-arquivo", action="append", default=None,
+                    help="arquivo JSONL de pratica (pode repetir). Padrao: as aprovadas em "
+                         "~/ecossistema/conhecimento/pratica.jsonl mais as propostas")
+    ap.add_argument("--pratica-excluir-fonte", default="",
+                    help="exclui da base toda entrada cuja fonte contenha este texto. Usar "
+                         "--pratica-excluir-fonte Mateus para MEDIR sem vazamento, porque as "
+                         "respostas dele sao o gabarito")
+    ap.add_argument("--praticas", type=int, default=PRATICAS_NA_RESPOSTA,
+                    help=f"entradas de pratica na resposta (padrao {PRATICAS_NA_RESPOSTA})")
+    ap.add_argument("--limiar-pratica", type=float, default=LIMIAR_PRATICA,
+                    help=f"cosseno minimo da pratica (padrao {LIMIAR_PRATICA})")
     ap.add_argument("--max-candidatos", type=int, default=MAX_CANDIDATOS)
     ap.add_argument("--temperatura", type=float, default=0.2,
                     help="temperatura da decomposicao (padrao 0.2, a que foi medida em 29/11; "
@@ -1150,12 +1575,15 @@ def main():
                     usar_rerank=not a.sem_rerank, decompor_pergunta=not a.sem_decomposicao,
                     avaliar_suficiencia=not a.sem_suficiencia, max_candidatos=a.max_candidatos,
                     temperatura=a.temperatura,
-                    dois_niveis=a.dois_niveis or a.responder,
+                    dois_niveis=a.dois_niveis or a.responder or a.pratica,
                     filtrar_estrutura=not a.sem_filtro_estrutura,
                     documentos=a.documentos,
                     paginas_por_documento=a.paginas_por_documento,
                     vizinhas=0 if a.sem_vizinhas else VIZINHAS,
-                    gerar_resposta=a.responder)
+                    gerar_resposta=a.responder or a.pratica,
+                    usar_pratica=a.pratica, arquivos_pratica=a.pratica_arquivo,
+                    excluir_fonte_pratica=a.pratica_excluir_fonte,
+                    n_praticas=a.praticas, limiar_pratica=a.limiar_pratica)
     if a.log:
         with open(a.log, "a", encoding="utf-8") as f:
             f.write(json.dumps(res, ensure_ascii=False, default=str) + "\n")

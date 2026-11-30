@@ -4947,3 +4947,63 @@ Q5 (a resposta comeca pela expansao de contagem, nao pela rede), Q6, Q7, Q9, Q10
 LEITURA: o que resolve o problema dele e saber de PRATICA de consultoria, que nao esta escrito no acervo; a resposta
 gerada sabe procedimento de manual. 171 citacoes corretas nao fazem resposta util. Gabarito de especialista existe
 agora para medir a proxima versao.
+
+29/11/2026 21h30 - BASE DE PRATICA, E O MODO QUE ABRE POR ELA (responde a leitura das 19h40)
+Relatorio: /mnt/nvme_lexar/base_pratica_20261129/logs/RELATORIO.md (copia em D:\95 - TEMP).
+CONSTRUIDO: base de pratica em JSONL (10 campos: problema, pratica, quando_vale, quando_nao_vale,
+cuidados, fonte, status, termos_literatura, data) com 82 entradas de TRES fontes: 13 aprovadas (as
+respostas de especialista do Mateus), 14 de medicao do ecossistema registrada aqui (t0 de HERE e
+TomTom contra o estatico do Google, calendario de GTFS antes da matriz, ferramenta tolerante
+esconde defeito de dado, R5 nao serve de skim de carro, solver so com frota e objetivo igualados,
+e as licoes de hoje) e 55 generalizadas do acervo de projetos. Aprovadas em
+conhecimento/pratica.jsonl (NOVO no git, com .gitignore liberando a pasta); propostas em
+/mnt/nvme_lexar, FORA do repositorio. Planilha de aprovacao (69 linhas, Decisao e Edicao) em
+D:\95 - TEMP\base_pratica_propostas_20261129.xlsx.
+MODO NOVO bin/pesquisa_problema.py --pratica (modos antigos intactos, conferidos): busca a pratica
+primeiro (embedder local, base em memoria), monta as consultas a literatura com os
+termos_literatura da pratica achada (o que torna as consultas DETERMINISTICAS, corrigindo a
+ressalva da decomposicao por modelo) e responde em 4 secoes, com "CONTRADICAO:" quando a literatura
+contraria a pratica. Conferencia de citacao por codigo, a mesma da tarde.
+FRONTEIRA DE DADOS, em uma funcao so (pode_ir_a_nuvem): vao a nuvem SO entradas aprovadas e de
+medicao do ecossistema. Proposta generalizada do acervo de projetos NAO vai, nem na resposta nem no
+juiz da medicao; ela e achada pela busca local e volta em bloco escrito POR CODIGO. Teste
+logs/testar_pratica.py, 12 cenarios SEM nuvem, com a chamada trocada por funcao que GRAVA o prompt
+e duas assercoes sobre o prompt gravado.
+MEDICAO SEM VAZAMENTO (hold-out: base sem as 13 do Mateus) com juiz raciocinio-nuvem, 3 passadas,
+sobre a nova e sobre a da tarde:
+  v2 da tarde  5 parcial, 8 nao   |  rodada 1  4 parcial, 9 nao
+  rodada 2     1 parcial, 12 nao  |  rodada 3  2 parcial, 11 nao
+  ZERO "sim" agregado em 52 respostas julgadas. NENHUMA rodada superou a linha de base, e a
+  variacao entre 1 e 5 "parcial" em 13 nao ordena as versoes.
+POR QUE, e e o achado que importa: no hold-out, 3 das 13 perguntas nao tem entrada na base que
+carregue o ponto central, e nas outras 10 a entrada que carrega esta entre as 55 RETIDAS da nuvem.
+Em 11 de 13 perguntas havia pratica achada e retida. Logo a medicao de hoje mede o fluxo com a base
+quase vazia: o teste do desenho so e possivel depois da aprovacao das entradas.
+DIAGNOSTICO E CALIBRACAO: logs/posicao_da_pratica.py separou lacuna de BASE de falha de BUSCA (a
+busca trazia a entrada certa ao top 3 em 3 de 10). logs/calibrar_busca_pratica.py mediu 5 formas de
+montar o texto que vai ao embedder; a escolhida (problema 3x + quando_vale + pratica) acerta 7 de
+10. RESSALVA: a calibracao usou as MESMAS 13 perguntas da medicao, com gabarito meu de 10 itens, e
+por isso a rodada 2 e otimista por construcao.
+DOIS DEFEITOS ACHADOS RODANDO DE VERDADE, os dois corrigidos e testados: (1) com nenhuma pratica
+autorizada, o bloco do prompt dizia "nenhuma pratica desta base pode ir a nuvem" e o modelo tratou
+a FRASE como pratica, rotulando passos da literatura como pratica "a aprovar"; o texto passou a ser
+instrucao explicita. (2) na versao de producao, numa resposta o modelo escreveu as referencias
+entre PARENTESES e a conferencia, que so le colchetes, relatou ZERO citacao e "nenhuma orfa", o
+pior resultado possivel para uma verificacao, e o MESMO defeito do rotulo dentro do colchete de
+hoje a tarde. Agora o parentese que casa com pagina entregue e contado a parte (nem citacao nem
+orfa, porque parentese e o formato da fonte da pratica) e o pedido manda colchete para literatura.
+VERSAO DE PRODUCAO (com as 13 do Mateus na base), so demonstracao, sem medir: a pratica dele entrou
+em 13 de 13, 71 citacoes conferidas, 12 de 13 respostas na mira de 250 a 500 palavras, e saiu a
+UNICA contradicao de 52 respostas, na q04: a pratica manda ligar o centroide a pontos de
+carregamento reais e Transportation Network Analysis (2025, p. 361 e p. 23) diz que conector de
+centroide nao representa via especifica e que ha centroide artificial sem ponto fisico.
+FERRAMENTA MCP: so proposta no ESPELHO (parametro pratica=False na pesquisar_problema_acervo, com a
+fronteira de dados na descricao). SEM .bat e SEM troca: a ferramenta so vale depois da aprovacao
+das entradas, porque hoje responderia com 14 entradas e 55 retidas.
+ERRO MEU NO CAMINHO: lancei o lote duas vezes porque o `cd && ... &` colocou a cadeia em
+subprocesso e o `echo $!` falhou; dois processos escreveram o mesmo arquivo. Matei os dois por PID
+salvo (ps -o pid,args), apaguei a saida e relancei um so. Nunca usei pgrep -f.
+PENDENTE DO MATEUS: passar a planilha de aprovacao (69 linhas); rever os campos quando_vale,
+quando_nao_vale e cuidados das 13 entradas dele, que sao leitura MINHA e estao marcados assim; e
+depois remedir. Controle que falta e barato: montar 2 ou 3 perguntas em que a literatura claramente
+CONTRADIZ a pratica, para saber se a secao 2 diz isso ou se o modelo acomoda os dois lados.
