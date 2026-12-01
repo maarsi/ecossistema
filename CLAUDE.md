@@ -5140,3 +5140,12 @@ CONTRADIZ a pratica, para saber se a secao 2 diz isso ou se o modelo acomoda os 
   parada, de infraestrutura e do modo aquaviario.
   Relatorio completo em /mnt/nvme_lexar/rede_aberta_20261201/logs/RELATORIO.md e copia em
   "D:\95 - TEMP\rede_aberta_salvador_20261201_RELATORIO.md". Diario em logs/diario.md.
+
+01/12/2026 12h20 - DECISOES DO MATEUS SOBRE A CAMADA DE REDE ABERTA (revisao do piloto Salvador feita por Claude no chat)
+  - Semaforos: criar chave do Mapillary (conta gratuita criada por ele; chave transferida pelo procedimento de credencial
+    cifrada, nunca pelo chat) e rodar o cruzamento OSM x Mapillary em Salvador. Pedido do cadastro semaforico a Transalvador
+    NAO foi escolhido agora.
+  - HERE e a rede R36 de Lencois Paulista (sentido corrigido com HERE, Correcao_Sentido_HERE.csv): "deixar como esta".
+    Risco aceito pelo Mateus no trabalho ja entregue; daqui em diante base armazenada so com fonte aberta e HERE/TomTom/
+    Google so como validacao agregada. A tabela de concordancia da secao 6.3 do relatorio NAO se publica fora sem nova
+    decisao (alinea 6.4 g dos HERE Platform Terms, benchmarking de base de terceiros).
