@@ -80,6 +80,11 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 - cuOpt: migrar do servidor HTTP legado antes da 26.12 (lembrete agendado para 01/12).
 - NGC_API_KEY no .env com valor antigo (21/11): conferir se ainda ha consumidor, ja que as 4 ferramentas NGC
   foram aposentadas.
+- Rede aberta (01/12): token Mapillary ausente no .env (modulo pronto e testado com dado sintetico, so falta a
+  credencial, pelo procedimento cifrado); texto primario dos termos das APIs da TomTom nao obtido; inventario
+  semaforico da Transalvador a pedir; direction_id ausente no GTFS da RMS, o que impede cobertura por sentido, e
+  entra na mesma carta a SEMOB que ja pede o OT TRANS; decisao de Mateus sobre PUBLICAR a tabela de concordancia
+  com a HERE, por causa da ambiguidade entre as alineas 6.4 g) e 6.4 j) dos termos dela.
 - Auditor estruturado (29/11): decidir se o modo estruturado entra como padrao em algum caminho. Hoje
   estruturado=False e o padrao e nada foi promovido. Pendente tambem: reiniciar o Claude Desktop no Windows para a
   ferramenta argon_auditar_estruturado aparecer; conferir GEH e gap em fonte primaria ou pelo Perplexity para
@@ -5025,3 +5030,113 @@ CONTRADIZ a pratica, para saber se a secao 2 diz isso ou se o modelo acomoda os 
       esta; ou, num turno de manutencao, desinstalar cuopt_server-cu13 e cuopt_sh_client do env_cuopt (mortos) e
       congelar cuopt-cu13 em 26.x por arquivo de restricao, mantendo o env_cuopt como fonte do nvcc 13.4. Quando a
       26.12 sair, so entra por medicao: bateria CVRP com frota e objetivo igualados, 3 repeticoes, antes de trocar.
+
+01/12/2026 - REDE VIARIA E DE TRANSPORTE PUBLICO DE FONTE ABERTA: PILOTO SALVADOR/RMS
+  Pedido de Mateus: incorporar ao ecossistema as fontes de base GIS do PlanMob de Lencois Paulista para ter rede
+  viaria e rede de transporte coletivo com faixas, sentido, hierarquia, velocidade regulamentada e velocidade por
+  faixa horaria, com PRIORIDADE para sinalizacao semaforica. Decisoes dele no mesmo dia: (1) piloto em Salvador/RMS;
+  (2) a base ARMAZENADA e so de fonte aberta; HERE, TomTom e Google entram so para validacao, guardando a
+  ESTATISTICA de concordancia e NUNCA o valor por trecho.
+
+  FERRAMENTA NOVA: bin/rede_aberta.py. Replicavel por codigo IBGE ou por arquivo de poligono, CRS por parametro,
+  saida em GeoPackage em /mnt/nvme_lexar/datasets_sig/rede_aberta/<recorte>/. Fonte OSM: extrato do Geofabrik em
+  disco local recortado com osmium (Overpass so para conferencia pontual). Etapas padrao: recorte, extrair, vias,
+  controle, transporte, gtfs, completude, mapas. Etapas sob demanda, que NAO rodam por padrao porque dependem de
+  API: mapillary e validacao. Cada atributo sai com <atributo>, _fonte, _data (carimbo da propria feicao no OSM,
+  nao da execucao) e _conf (alta = explicito; media = regra declarada; baixa = ausencia tratada como padrao).
+  Licenca ODbL gravada no cabecalho do GPKG em dois lugares: extensao gpkg_metadata e tabela metadados.
+
+  NUMEROS DO PILOTO (13 municipios, 4.348,5 km2, EPSG:31984, extrato de 22/11/2026)
+    81.395 trechos, 14.875,8 km. Sentido explicito em 19,8%; maxspeed em 4,3%; lanes em 11,6%.
+    Por classe: estrutural e arterial (1.176 km) com 85-88% de faixas e 88-96% de sentido explicito; rede local
+    (8.524 km, 57% da extensao) com 2,3% de faixas e 1,5% de velocidade. motorway (134 km) 100% em tudo.
+    Mediana do ultimo toque no OSM: 02/09/2021. So 18,0% dos trechos foram tocados em 2025 ou 2026.
+    Controle de trafego: 4.768 pontos (2.246 travessias, 1.431 lombadas, 853 SEMAFOROS, 102 passagens de nivel,
+    70 radares, 49 "pare", 17 "de a preferencia") e 5 relacoes type=enforcement.
+    SEMAFORO: 796 em Salvador (18,30 por 100 km), 36 em Camacari, 13 em Lauro, 6 em Pojuca, 2 em Dias d'Avila e
+    ZERO nos outros 8 municipios, que somam 4.466 km de via motorizada.
+    Transporte publico: so 11 relacoes de rota com geometria (4 de metro, 0429 ida e volta, B1, B2, B3) e 1.763
+    paradas. 10 trechos aquaviarios, 132,4 km (Bom Despacho, Mar Grande, Plataforma-Ribeira, Ilha de Mare, Ilha
+    dos Frades, e o Morro de Sao Paulo que sai do recorte).
+
+  SOBRE SEMAFORO, QUE ERA A PRIORIDADE
+    NAO existe inventario municipal publicado. O catalogo oficial de geosservicos de Salvador tem 28 bases e a
+    unica de "Transito e Transporte" e ciclovia. ACHADO: o servidor ArcGIS do GeoSalvador serve, FORA do catalogo,
+    a camada 103 "Poste de sinalizacao" do SICAD 2017 (1.051 pontos) e o cadastro "Mapeamento de Pontos de Parada"
+    da SEMOB (2.284 pontos com abrigo, rampa, linhas). Endpoint: geo.salvador.ba.gov.br/arcgis/rest/services.
+    A camada de poste NAO e gabarito: nao se declara inventario de semaforo e TIPOPOSTE esta vazio em 100% dos
+    registros. Concordancia com o OSM a 30 m: 22,1% dos semaforos do OSM e 12,6% dos postes. Agrupando em conjuntos
+    (378 do OSM contra 762 do SICAD), 32,3% e 18,2% a 50 m. LEITURA CERTA: as duas camadas descrevem coisas
+    diferentes, nao "o OSM tem 22% de precisao".
+    Referencia de ordem de grandeza em fonte institucional: Camara Municipal de Salvador, 17/09/2026, "milesimo
+    semaforo inteligente". Nao da o total da cidade e nao diz se conta equipamento ou intersecao. So permite um
+    teto: a cobertura do OSM em Salvador esta abaixo de 80% e provavelmente bem abaixo.
+    TEMPO DE CICLO E FASE NAO EXISTEM em OSM nem em Mapillary. Nao estimar. So campo ou a base do Centro de
+    Controle Semaforico da Transalvador.
+
+  MAPILLARY: CONFERIDO NA DOCUMENTACAO, MODULO PRONTO, FALTA O TOKEN
+    Os map features INCLUEM semaforo: sete valores object--traffic-light--* (general-single, general-upright,
+    general-horizontal, pedestrians, cyclists, other). Endpoint graph.mapillary.com/map_features, bbox limitada a
+    0,01 grau QUADRADO por requisicao, limit 2000, token obrigatorio. Termos de 15/02/2024: User Content sob
+    CC BY-SA, uso comercial permitido inclusive "in the provision of services for or on behalf of your clients",
+    atribuicao com logo e link obrigatoria, proibida extracao fora da API.
+    ~/TransportMCP/.env conferido SEM imprimir valor: nao ha MAPILLARY. PENDENCIA ABERTA.
+    O modulo foi testado com dado sintetico e o teste e autoverificavel: 400 pontos, 280 plantados sobre semaforo
+    real do OSM com ruido de ~9 m; o pareamento recuperou EXATAMENTE 280 a 30 m e a 50 m.
+
+  VALIDACAO COMERCIAL (150 trechos, 300 requisicoes HERE + 150 TomTom, nada por trecho gravado)
+    Sentido do OSM contra a HERE: 92,9% de concordancia em 127 casos comparaveis; 89,0% nos 73 com oneway
+    explicito. E a melhor nota da base.
+    Velocidade: so 30 dos 150 tinham maxspeed no OSM; 43,3% iguais e 66,7% dentro de 10 km/h. A HERE devolveu
+    speedLimit em 145 dos 150 (96,7%): cobertura vinte vezes maior que a da fonte aberta.
+    Classe funcional: 15,0% exata e 53,5% com tolerancia de 1. Isso mede que a MINHA tabela de correspondencia
+    esta deslocada, nao que o OSM erre. Calibra-la com dado da HERE seria derivative work (ver termos), por isso
+    ficou como convencao declarada e com nota ruim. Numero feio e limpo vale mais que numero bonito e duvidoso.
+
+  TERMOS DE USO, LIDOS EM FONTE PRIMARIA
+    GOOGLE (Maps Platform ToS; Service Specific Terms "Last modified November 24, 2026"). 3.2.3(a) sem raspagem;
+    (b) sem cache fora do permitido; (c) "Customer will not create content based on Google Maps Content", com o
+    exemplo "(v) construct an index of tree locations within a city from Street View imagery". ISSO RESOLVE a
+    pergunta do Mateus: detectar objeto (semaforo) em imagem de Street View para alimentar base NAO pode.
+    3.2.4 Benchmarking: divulgar teste comparativo obriga a publicar tudo que permita replica-lo. Service Terms
+    A.3 permite cachear so IDs (place_id, pano_ID); 18.3 permite cachear lat/long da Roads API por 30 dias. E o
+    endpoint de speed limits da Roads API exige licenca Asset Tracking, o que tira o Google da validacao de
+    velocidade.
+    HERE (Platform Terms de setembro de 2023, secao 6.4). b) proibe expor HERE Materials a licenca de banco de
+    dados aberta com share-alike: isso CONFIRMA pelo texto que a decisao do Mateus de nao misturar HERE na base
+    ODbL era a certa, e esse ponto fica fechado. e) proibe derivative works. j) permite guardar Results alem de
+    30 dias se forem "solely for your internal testing, evaluation". g) proibe "benchmarking of third-party data
+    sets". AMBIGUIDADE DECLARADA E NAO RESOLVIDA: a validacao OSM contra HERE cabe na j) e colide com a g). Antes
+    de PUBLICAR externamente a tabela de concordancia, decisao do Mateus.
+    TOMTOM: LACUNA DECLARADA. Nao consegui o texto primario das condicoes das APIs.
+    docs.tomtom.com/legal/terms-and-conditions devolve so navegacao; www.tomtom.com/en-gb/legal/* sao termos de
+    produto de consumo. Ha resumos de buscador, que NAO sao fonte primaria e nao foram citados como tal.
+
+  DEFEITO NOVO NO GTFS DA RMS, que os achados de 13/11 nao tinham registrado
+    O trips.txt do ssa_gtfs (e do corrigido em ~/r5_salvador/dir_ssa_corr) NAO TEM a coluna direction_id. O
+    sentido so aparece no nome de 10 das 513 linhas, na forma "(IDA)"/"(VOLTA)", todas do BRT. Logo COBERTURA POR
+    SENTIDO NAO E APURAVEL por este feed em 503 linhas. Entra na mesma carta a SEMOB que ja pede o OT TRANS e a
+    correcao do agency_id.
+    Cobertura de linha OSM contra GTFS: onibus 7 de 510 (1,4%), metro 2 de 3. A linha 0429 existe no OSM e NAO
+    existe no GTFS. Cobertura de parada a 30 m: revocacao 31,7%, precisao 61,4%.
+    Contra o cadastro oficial da SEMOB (2.280 pontos em Salvador), a 30 m: o GTFS cobre 79,3% com 61,3% de
+    precisao; o OSM cobre 39,4% com 70,9%. Para parada de onibus em Salvador o GTFS e melhor que o OSM. Abrigo:
+    o cadastro informa em 98,8%, o OSM em 27,7%.
+
+  TRES ERROS DE INSTRUMENTO, cada um virou regra
+    1. `nohup setsid cmd &` faz de $! o PID do nohup, que SAI assim que o setsid bifurca. O `kill -0 $!` deu
+       processo morto com o lote ainda rodando e quase me fez relancar. ESPERAR PELO LOG CRESCENDO, nunca pelo
+       PID vindo de $! quando ha setsid no meio.
+    2. HERE Routing v8: spans de speedLimit e functionalClass so vem se o pedido tiver return=polyline. Sem isso
+       a API recusa com E605013. Gastei uma rodada inteira de 400 respostas antes de achar. Conferir no retorno
+       REAL, que era o que a especificacao mandava.
+    3. Parear linha de GTFS com rota de OSM so pelos digitos casou "0001 LEVA E APANHA ROTA 01" com a linha B1 do
+       BRT. Achei LENDO a lista de pareados, nao por teste automatico. Regra: lista curta de resultado se le
+       inteira. A chave de digitos agora exige 3 digitos no modo onibus e 1 no modo sobre trilho.
+
+  VEREDITO, em uma linha por uso: rede estruturante e arterial serve hoje; rede local nao serve sozinha;
+  velocidade regulamentada nao serve em escala nenhuma (4,3% contra 96,7% da HERE na mesma amostra); semaforo
+  serve so em Salvador e com ressalva; no transporte publico o GTFS e a fonte de linha e o OSM e a fonte de
+  parada, de infraestrutura e do modo aquaviario.
+  Relatorio completo em /mnt/nvme_lexar/rede_aberta_20261201/logs/RELATORIO.md e copia em
+  "D:\95 - TEMP\rede_aberta_salvador_20261201_RELATORIO.md". Diario em logs/diario.md.
