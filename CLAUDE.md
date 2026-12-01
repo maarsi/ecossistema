@@ -5007,3 +5007,21 @@ PENDENTE DO MATEUS: passar a planilha de aprovacao (69 linhas); rever os campos 
 quando_nao_vale e cuidados das 13 entradas dele, que sao leitura MINHA e estao marcados assim; e
 depois remedir. Controle que falta e barato: montar 2 ou 3 perguntas em que a literatura claramente
 CONTRADIZ a pratica, para saber se a secao 2 diz isso ou se o modelo acomoda os dois lados.
+
+01/12/2026 - ITEM 9 DA FILA DE 21/11: SERVIDOR HTTP LEGADO DO cuOpt (so verificado, nada mudado)
+  (1) 26.12 AINDA NAO SAIU: pypi.nvidia.com tem ate 26.10.1 (cuopt-cu13 e cuopt-server-cu13). As notas da 26.10
+      dizem que o servidor HTTP legado foi depreciado e "will be removed in 26.12"; o substituto e proxy HTTP +
+      cuopt_grpc_server (com limite de 5.500 pontos com matriz e 8.000 sem; acima disso a NVIDIA manda usar o legado
+      "for now"). Fonte: docs.nvidia.com/cuopt/user-guide/latest/release-notes.html.
+  (2) NINGUEM USA O SERVIDOR HTTP. A porta 5000 ocupada e do container OSRM, nao do cuOpt (conferido: docker ps e
+      resposta InvalidUrl do OSRM); nenhum processo, unidade systemd, cron ou container de cuopt-server. Quem depende do
+      ~/env_cuopt (26.8, com cuopt_server-cu13 e cuopt_sh_client instalados e parados):
+        - bin/rotear.py: usa a API PYTHON (from cuopt import routing) + OSRM em localhost:5000. Nao usa o servidor.
+        - bench/derpr/ocr_final.sh e ocr_cuda13.sh: usam o toolkit CUDA 13.4 (nvcc) que vem DENTRO do env_cuopt
+          (nvidia/cu13), unico nvcc da maquina que compila para sm_120. Remover ou recriar o env_cuopt sem cuidar
+          disso quebra essa compilacao.
+      A bateria CVRP e a ferramenta MCP usam /mnt/nvme_lexar/envs/cuopt (26.10, API Python), sem servidor.
+  (3) Proposta ao Mateus (decisao dele, nao executada): a remocao da 26.12 nao afeta nada em uso. Opcoes: deixar como
+      esta; ou, num turno de manutencao, desinstalar cuopt_server-cu13 e cuopt_sh_client do env_cuopt (mortos) e
+      congelar cuopt-cu13 em 26.x por arquivo de restricao, mantendo o env_cuopt como fonte do nvcc 13.4. Quando a
+      26.12 sair, so entra por medicao: bateria CVRP com frota e objetivo igualados, 3 repeticoes, antes de trocar.
