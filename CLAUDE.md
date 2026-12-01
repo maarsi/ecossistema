@@ -5149,3 +5149,10 @@ CONTRADIZ a pratica, para saber se a secao 2 diz isso ou se o modelo acomoda os 
     Risco aceito pelo Mateus no trabalho ja entregue; daqui em diante base armazenada so com fonte aberta e HERE/TomTom/
     Google so como validacao agregada. A tabela de concordancia da secao 6.3 do relatorio NAO se publica fora sem nova
     decisao (alinea 6.4 g dos HERE Platform Terms, benchmarking de base de terceiros).
+
+01/12/2026 12h30 - CHAVE DO MAPILLARY INSTALADA. MAPILLARY_TOKEN em ~/TransportMCP/.env (600), digital 2292d36a251c,
+formato conferido (prefixo MLY|, 54 caracteres) sem imprimir valor. Transferencia: Mateus gravou o arquivo em D:\95 - TEMP e
+a Ubuntu o leu pela montagem CIFS (tunel Tailscale), sem passar pelo chat; o par RSA efemero preparado nao foi necessario e
+foi destruido; a copia da TEMP foi APAGADA a pedido dele. Teste real: 200 na API graph.mapillary.com/map_features; numa
+janela pequena da Pituba vieram 327 feicoes, 11 de semaforo (object--traffic-light--*). Etapa `mapillary` do
+bin/rede_aberta.py a rodar depois da fase 2, para nao disputar a escrita no mesmo GPKG.
