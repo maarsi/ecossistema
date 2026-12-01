@@ -5156,3 +5156,132 @@ a Ubuntu o leu pela montagem CIFS (tunel Tailscale), sem passar pelo chat; o par
 foi destruido; a copia da TEMP foi APAGADA a pedido dele. Teste real: 200 na API graph.mapillary.com/map_features; numa
 janela pequena da Pituba vieram 327 feicoes, 11 de semaforo (object--traffic-light--*). Etapa `mapillary` do
 bin/rede_aberta.py a rodar depois da fase 2, para nao disputar a escrita no mesmo GPKG.
+
+01/12/2026 13h - FASE 2 DA CAMADA DE REDE ABERTA: FONTES OFICIAIS DA TRANSALVADOR (Salvador)
+  Pedido de Mateus: casar a lista OFICIAL de limite de velocidade da p. 36 do Relatorio Anual de Seguranca
+  Viaria 2025 da Transalvador com as vias do OSM, e varrer o site da Transalvador atras de dado aberto e
+  georreferenciavel. Nada de HERE/TomTom/Google nesta fase; estatistica de sinistro so agregada.
+
+  FERRAMENTA: bin/rede_aberta.py foi de 1.745 para 2.209 linhas. ETAPA NOVA `fontes_municipais`, GENERICA,
+  dirigida por manifesto JSON (--fontes-municipais). Entra nas etapas padrao e, sem manifesto, nao faz nada.
+  Cinco tipos de fonte: limite_velocidade_por_logradouro, atributo_por_logradouro, pontos, geometria, tabela e
+  nao_entrou (este registra a fonte conferida que NAO entrou, com o motivo: ausencia tambem e resultado).
+  Manifesto desta fase em /mnt/nvme_lexar/rede_aberta_20261201/fase2/fontes_municipais/manifesto.json, 20 fontes.
+  GPKG salvador_rms foi de 31 para 65 camadas/tabelas e de 63,3 para 69,4 MB, sem apagar nada.
+
+  REGRAS DE CASAMENTO DE NOME, declaradas antes do resultado: (1) exato no nome normalizado (sem acento,
+  maiusculo, tipo e titulo expandidos); (2) manual auditado, so para os pares escritos no manifesto com
+  justificativa. O NUCLEO do nome (sem tipo e sem preposicao) NAO casa sozinho, so sugere candidato. Foi essa
+  regra que impediu de dar 30 km/h a Avenida Alphaville por causa da zona "Alphaville".
+  Homonimo: trechos casados aglomerados a 400 m; mais de um grupo derruba a confianca para baixa.
+
+  LIMITE OFICIAL: 40 logradouros e 7 zonas na p. 36. 38 casaram (36 exatos, 2 manuais: Rua Sabino Silva ->
+  Rua Professor Sabino Silva; Av. Caminho de Areia -> Avenida Caminho da Areia). 2 nao casaram: Rua Conego
+  Pereira e Rotula da Feirinha. 981 trechos, 213,93 km em vias_limite_oficial. O maxspeed do OSM NAO foi tocado.
+  CONCORDANCIA: o OSM tem velocidade em 62,1% desses trechos (73,8% do km), contra 6,8% na media de Salvador.
+  Iguais 46,5% (54,9% do km); dentro de 10 km/h 93,8%. ACIMA do oficial 66,19 km, ABAIXO 5,04 km.
+  ACHADO QUE EXPLICA A DIVERGENCIA: dos 71,24 km divergentes, 51,65 km sao OSM 70 contra oficial 60. O Projeto
+  Funcional do RTC Pituba (Transalvador, 29/04/2019) diz textualmente que Av. Octavio Mangabeira e Av. ACM eram
+  regulamentadas em 70 km/h. A divergencia e DEFASAGEM do OSM, nao erro de mapeamento. Lista de trabalho de 12
+  corredores para corrigir o OSM esta no relatorio.
+  ZONAS: NAO ha poligono publico. As 7 ficaram em limite_oficial_zonas_nao_espacializadas, sem atribuicao. O
+  unico material do Transito Calmo e o PDF do RTC Pituba, com a area so em FIGURA. Nao digitalizei a olho.
+  COMPLETUDE NA ARTERIAL DE SALVADOR: de 44,4% para 53,8% dos trechos e de 58,8% para 67,2% do km, somando o
+  limite oficial ao OSM. Na rede local e de servico o ganho e ZERO: a lista oficial e de 40 corredores.
+
+  O QUE O SITE TEM (robots conferido; wp-sitemap.xml e BLOQUEADO pelo WAF da COGEL e nao insisti; UA
+  identificado e 2 a 3 s entre requisicoes; page_limit=5000 no endpoint de logradouro derrubou o servidor com
+  HTTP 500 e reduzi)
+  - SIAP Mapa de Porticos (transonline .../mapa/mapa-porticos): os marcadores estao EMBUTIDOS no HTML com
+    coordenada, endereco, serie, afericao e VELOCIDADE do local. 115 equipamentos na lista (103 Fixo-Controlador,
+    3 Fixo-ControleAcesso, 2 Fixo-Redutor, 7 Portatil), 106 com coordenada. Endpoints POST mapa/filtro-radar e
+    mapa/filtro-radar-paginacao. A pagina desenha com a API do Google, mas a coordenada e do banco da
+    Transalvador: NAO e Google Maps Content.
+    ACHADO NEGATIVO: NAO existe categoria de avanco de sinal. A referencia parcial de semaforo que a
+    especificacao previa nao existe nessa fonte. A sigla VSOCR dos 3 de controle de acesso nao e expandida em
+    lugar nenhum e nao foi interpretada. Curiosamente o OSM TEM 4 relacoes enforcement=traffic_signals.
+    GABARITO DE VERDADE PARA RADAR (diferente da camada de poste do SICAD da fase 1, este e cadastro declarado
+    pelo orgao que opera): a 30 m, o OSM tem 22,6% de REVOCACAO e 41,4% de precisao em radar em Salvador.
+    TERCEIRA FONTE DE VELOCIDADE: a velocidade declarada no equipamento bate com o maxspeed do OSM em 76,1% de
+    67 casos e com a p. 36 em 73,3% de 45. E mais generosa que a comparacao por logradouro porque e PONTUAL.
+  - Zona Azul: os POLIGONOS das 6 areas estao em JSON embutido no HTML do mapa geral, e cada um dos 377 trechos
+    tem pagina com os pontos. Baixei tudo: 6 poligonos e 10.510 pontos, zero falha.
+    A FONTE DIVERGE DELA MESMA: o mapa totaliza 15.427 vagas e a lista por logradouro soma 21.685. Nao resolvi.
+  - Estatistica de sinistro: serie anual 2018-2025 e endpoint JSON getLogradourosAjaxJson com a serie POR
+    LOGRADOURO (agregado, sem registro individual). 146 logradouros, 650 linhas. DEFEITO: devolve cada ano
+    DUPLICADO; teto de 200 por consulta.
+  - Area de restricao do Centro Historico: 6 ruas (Portaria 416/2015), as 6 casaram usando filtro_bairro, que e
+    o que resolve homonimo quando a fonte diz o bairro.
+  - Ciclovias: lista declara 136 trechos e 308,59 km SEM geometria; GeoSalvador tem 73 poligonos (~41 km) com
+    OPERACIONA e SITUACAOES vazios em 100%; OSM tem 211 trechos de cycleway (128,64 km). Nao ha fonte aberta
+    georreferenciada completa de ciclovia em Salvador.
+  - Alteracoes permanentes de transito: UMA unica, de 11/02/2017, em texto e fotos. Nao espacializavel.
+  - GAT+ (mobilidadesalvador.com.br/gat3/scorecardGATRelatorio.aspx): PAGINA PUBLICA, SEM LOGIN, com o Boletim
+    de Situacao de Transito carimbado em data e hora: 60 corredores por sentido, 250,95 km monitorados, km,
+    velocidade atual, fluidez % e situacao. O tooltip da coluna Fluidez diz "VA\VO", entao a velocidade de
+    REFERENCIA do trecho sai de velocidade atual / fluidez: a pagina entrega DUAS velocidades por trecho. A 3a
+    coluna guarda no title a lista de SUBTRECHOS nomeados por cruzamento.
+    E A FONTE ABERTA DE VELOCIDADE POR CORREDOR QUE FALTAVA: a fase 1 orcou 3.000 requisicoes a TomTom para um
+    perfil horario de 50 trechos; aqui UMA requisicao traz os 60 corredores. Todos os 60 tem referencia de
+    velocidade regulamentada (39 na p. 36, 56 no OSM) com 4 equivalencias manuais declaradas (Av. Paralela =
+    Av. Luis Viana Filho; Av. Magalhaes Neto = Av. Professor Magalhaes Neto; Av. JJ Seabra = Av. Jose Joaquim
+    Seabra; Av. Oscar Pontes = Av. Engenheiro Oscar Pontes).
+    LICENCA: o rodape traz "Wide Geomaps (c) 2016 - 2026". Copyright de TERCEIRO declarado sobre o sistema. Dado
+    publico de orgao publico em pagina aberta, SEM licenca de uso declarada. NAO redistribuir sem decisao do
+    Mateus. O resto do GAT+ exige login e NAO tentei entrar.
+
+  RELATORIOS ANUAIS 2020-2025 (os 6 baixados; 2020-2023 com texto; 2024 com encoding quebrado e 2025 so imagem,
+  os dois por OCR a 300 dpi)
+  O DENOMINADOR DO SEMAFORO FOI ENCONTRADO: o relatorio de 2024, p. 44, diz 192 semaforos INTELIGENTES e 805
+  CONVENCIONAIS, total 997. Os 796 do OSM em Salvador equivalem a 79,8% na leitura por equipamento e 37,9% na
+  leitura por intersecao (378 conjuntos). TRES RESSALVAS: a unidade de contagem nao e declarada (e a diferenca
+  entre 79,8% e 37,9%); a contagem e de 2024 e o extrato do OSM e de 22/11/2026; e a noticia da Camara de
+  17/09/2026 fala em "milesimo semaforo inteligente", que nao cabe nos 192 de 2024. As duas so se reconciliam
+  se entre 2024 e 2026 a prefeitura CONVERTEU convencional em inteligente, mantendo o total na casa do milhar.
+  Isso e LEITURA, nao medida, e fica declarado como leitura. A estimativa da fase 1 ("abaixo de 80% e
+  provavelmente bem abaixo") estava CERTA NO TETO e exagerada no "bem abaixo". Correcao registrada.
+  O mesmo relatorio diz que todos os semaforos ESTAO SENDO georreferenciados no SIST (Sistema de Informacoes de
+  Sinistros de Transito), que nao tem interface publica. E ESSE o cadastro a pedir.
+  Nenhum dos relatorios de 2020 a 2023 traz contagem nem lista de intersecoes.
+  p. 31 de 2025: excesso de velocidade observado (JHU/UFC/BIGRS), 9 ondas de dez/2020 a jun/2025. Motociclista
+  excede 4x mais que veiculo pesado; caiu ate 2023 e estagnou a partir de 2024. Os 16 pontos de observacao NAO
+  sao nomeados nem localizados no relatorio (p. 30), entao nao ha o que espacializar.
+  A p. 36 foi CONFERIDA lendo a pagina renderizada a 200 dpi: a transcricao do chat bate (8+10+11+18 = 47). OCR
+  nao le essa pagina (texto estilizado sobre fundo colorido), tentei 300 e 500 dpi e 5 modos de segmentacao.
+
+  BONUS QUE FECHA UMA PENDENCIA DA FASE 1: a camada 3 do GeoSalvador, "Principais Vias de Salvador" (1.075
+  poligonos, FORA do catalogo oficial), traz o codigo OFICIAL de hierarquia viaria (VE, VA-I, VA-II, VC-I,
+  VC-II, VM). Com ela calibrei a correspondencia de classe funcional usando BASE PUBLICA, nao dado da HERE (que
+  a alinea 6.4 e dos termos proibe). Acerto em km: VE->estrutural 91,7%, VC-I->coletora 90,3%, VA-II->arterial
+  83,9%, VM 63,9%, VC-II 60,0%, VA-I 58,7%; media ponderada 74,6% em 915,4 km.
+  CONCLUSAO OPOSTA A DA FASE 1: a classe funcional derivada do OSM e CONSISTENTE com a oficial. Os 15,0% da
+  fase 1 mediam o desalinhamento da NOSSA tabela com a nomenclatura comercial, nao defeito do OSM. Sugestao
+  medida: VA-I merece classe propria, entre estrutural e arterial.
+
+  LICENCA: nada de licenca aberta presumida. A tabela fontes_municipais registra, por fonte, o que e, URL,
+  formato, data, licenca ou termo e se entrou. Na quase totalidade: "dado publico de orgao publico, sem licenca
+  declarada". As camadas 3, 105 e 103 do GeoSalvador NAO constam do catalogo oficial de geosservicos.
+
+  Relatorio completo em /mnt/nvme_lexar/rede_aberta_20261201/fase2/logs/RELATORIO_FASE2.md e copia em
+  "D:\95 - TEMP\rede_aberta_salvador_fase2_20261201_RELATORIO.md". Diario em fase2/logs/diario.md.
+  Pendencias novas na tabela pendencias_fase2 do GPKG. A etapa mapillary continua a rodar DEPOIS desta fase.
+
+01/12/2026 14h50 - SEMAFOROS DE SALVADOR: OSM x MAPILLARY (dado real, chave instalada as 12h30)
+  Busca restrita a Salvador continental (MAPILLARY_BBOX -38.55,-13.02,-38.30,-12.78; o OSM comparado e o do mesmo
+  retangulo, 809 nos). 169 janelas de 0,02 grau, 3 com HTTP 500, 3.496 deteccoes de semaforo (cada grupo focal conta).
+  Por no: 83,4% dos semaforos do OSM tem deteccao do Mapillary a ate 30 m (74,8% a 15 m; 86,3% a 50 m).
+  Por interseccao (agrupamento de 45 m): 385 conjuntos OSM e 650 conjuntos Mapillary; 80,5% dos conjuntos OSM confirmados
+  pelo Mapillary a 30 m; 340 conjuntos do Mapillary SEM semaforo no OSM (570 dos 650 conjuntos com 2 ou mais deteccoes).
+  Contra o total oficial de 997 semaforos (relatorio 2024 da Transalvador, unidade nao declarada), o Mapillary acrescenta
+  candidatos de interseccao semaforizada que o OSM nao tem. Candidato nao e semaforo confirmado: deteccao automatica em
+  imagem erra (pedestre, semaforo de outra via, imagem antiga).
+  TRES CORRECOES DE MEDICAO NO bin/rede_aberta.py (patch meu, copia anterior em
+  /mnt/nvme_lexar/rede_aberta_20261201/fase3/rede_aberta.antes_patch_mapillary.py):
+  1. janela de 0,09 grau dava HTTP 500 (erro 1, subcodigo 99, ~30 s); medido: 0,04 tambem falha, 0,02 responde em ~23 s.
+  2. a lista de valores de semaforo omitia as variantes -front/-back/-side que a API real devolve (1.511 das 3.496).
+  3. gravar() usava to_file(mode="a"), que ACRESCENTA linhas a camada existente: a camada semaforos_mapillary tinha 784
+     linhas sinteticas de testes misturadas as reais. Trocado por pyogrio.write_dataframe(append=False), que substitui so a
+     camada; camada limpa (3.496 reais), integrity_check ok. A tabela de concordancia ja usava so as reais.
+  Licao: o token do Mapillary vem por variavel de ambiente (MAPILLARY_TOKEN exportado do .env no lancamento); sem ela o
+  modulo cai em modo SINTETICO sem falhar, e foi o que aconteceu na primeira tentativa. Modo sintetico silencioso e
+  armadilha: o aviso existe no log, mas a camada gravada tem o mesmo nome da real.

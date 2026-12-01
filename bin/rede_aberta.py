@@ -19,6 +19,10 @@ Etapas (as do padrao, em ordem):
               lombada, radar) e relacoes de fiscalizacao
   transporte  rotas e paradas de transporte publico do OSM, ferry e lancha como modo proprio
   gtfs        cobertura do OSM contra o GTFS consolidado, por linha e por parada, em cada sentido
+  fontes_municipais  dado publicado por orgao municipal, conforme manifesto JSON passado em
+              --fontes-municipais: limite de velocidade oficial por logradouro (sem sobrescrever o
+              maxspeed do OSM), camadas de ponto e de poligono, tabelas agregadas e o registro do
+              que foi conferido e NAO entrou. Sem o manifesto a etapa nao faz nada.
   completude  % de trechos com cada atributo preenchido, por classe de via e por zona
   mapas       um PNG por camada principal
 Etapas sob demanda (pedir por --etapas, nao entram no padrao):
@@ -42,6 +46,7 @@ import json
 import os
 import re
 import sqlite3
+import pyogrio
 import subprocess
 import sys
 import zipfile
@@ -268,7 +273,10 @@ def coluna_fonte(df, nome: str, fonte, carimbos, conf=None) -> None:
 
 def gravar(gdf, gpkg: Path, camada: str, descricao: str) -> None:
     """Grava camada COM geometria. Tabela sem geometria vai por tabela_simples()."""
-    gdf.to_file(gpkg, layer=camada, driver="GPKG", mode="a" if gpkg.exists() else "w")
+    # append=False SUBSTITUI a camada e preserva as demais. O to_file(mode="a") anterior ACRESCENTAVA
+    # linhas a camada existente: rodar a mesma etapa duas vezes duplicava registros (achado em
+    # 01/12/2026: semaforos_mapillary tinha 784 linhas sinteticas de testes junto das 3.496 reais).
+    pyogrio.write_dataframe(gdf, gpkg, layer=camada, driver="GPKG", append=False)
     log(f"  camada {camada}: {len(gdf)} registros")
     descrever_camada(gpkg, camada, descricao)
 
@@ -1289,13 +1297,21 @@ def etapa_mapas(args, ctx) -> None:
 MAPILLARY_SEMAFORO = [
     "object--traffic-light--general-single",
     "object--traffic-light--general-upright",
+    "object--traffic-light--general-upright-front",
+    "object--traffic-light--general-upright-back",
+    "object--traffic-light--general-upright-side",
     "object--traffic-light--general-horizontal",
+    "object--traffic-light--general-horizontal-front",
+    "object--traffic-light--general-horizontal-back",
+    "object--traffic-light--general-horizontal-side",
     "object--traffic-light--pedestrians",
     "object--traffic-light--cyclists",
     "object--traffic-light--other",
 ]
 MAPILLARY_URL = "https://graph.mapillary.com/map_features"
-MAPILLARY_JANELA_GRAU = 0.09   # a API limita a bbox a 0,01 grau QUADRADO: 0,09 x 0,09 ~ 0,0081
+MAPILLARY_JANELA_GRAU = 0.02   # medido em 01/12/2026 com a API real: 0,09 e 0,04 grau devolvem HTTP 500
+                               # (erro 1, subcodigo 99, apos ~30 s); 0,02 responde 200 em ~23 s. As variantes
+                               # -front/-back/-side vieram da resposta real e foram acrescentadas a lista.
 
 
 def _sem_chave(texto: str) -> str:
@@ -1392,6 +1408,14 @@ def etapa_mapillary(args, ctx) -> None:
         origem = "SINTETICO (teste do modulo, sem valor de medicao)"
     else:
         bounds = ctx["recorte_geo"].to_crs(4326).total_bounds
+        bb_env = os.environ.get("MAPILLARY_BBOX")   # "minlon,minlat,maxlon,maxlat": restringe a busca
+        if bb_env:
+            bounds = [float(v) for v in bb_env.split(",")]
+            # a comparacao com o OSM passa a valer so dentro do mesmo retangulo, senao o OSM de fora
+            # do retangulo entraria como "sem par" e derrubaria a concordancia artificialmente
+            caixa = gpd.GeoSeries([sgeom.box(*bounds)], crs=4326).to_crs(sem_osm.crs).iloc[0]
+            sem_osm = sem_osm[sem_osm.within(caixa)].copy()
+            log(f"  Mapillary restrito ao retangulo {bounds}; semaforos OSM no retangulo: {len(sem_osm)}")
         crus = mapillary_baixar(bounds, token, args.mapillary_max_janelas)
         origem = "Mapillary map_features (API graph.mapillary.com)"
     if not crus:
@@ -1639,6 +1663,471 @@ def etapa_validacao(args, ctx) -> None:
     ctx["validacao"] = est
 
 
+# ----------------------------------------------------------------------- fontes municipais
+# Etapa generica para dado publicado por orgao MUNICIPAL (prefeitura, autarquia de transito).
+# Dirigida por um manifesto JSON, para servir a qualquer municipio sem tocar no codigo. O manifesto
+# declara, por fonte: o que e, URL, formato, data, licenca ou termo e o tipo de tratamento. Nenhuma
+# licenca aberta e presumida: dado publico de orgao publico e registrado como tal.
+
+FM_TIPOS_LOGRADOURO = {
+    "AV": "AVENIDA", "AVE": "AVENIDA", "AVN": "AVENIDA", "AVENIDA": "AVENIDA",
+    "R": "RUA", "RUA": "RUA", "TV": "TRAVESSA", "TRAV": "TRAVESSA", "TRAVESSA": "TRAVESSA",
+    "PC": "PRACA", "PCA": "PRACA", "PRACA": "PRACA", "LRG": "LARGO", "LARGO": "LARGO",
+    "AL": "ALAMEDA", "ALAMEDA": "ALAMEDA", "EST": "ESTRADA", "ESTR": "ESTRADA",
+    "ESTRADA": "ESTRADA", "ROD": "RODOVIA", "RODOVIA": "RODOVIA", "LADEIRA": "LADEIRA",
+    "LD": "LADEIRA", "VIA": "VIA", "VIADUTO": "VIADUTO", "VD": "VIADUTO",
+    "MARGINAL": "MARGINAL", "ROTULA": "ROTULA", "CAMINHO": "CAMINHO", "BECO": "BECO",
+    "PARQUE": "PARQUE", "CONJUNTO": "CONJUNTO", "LOTEAMENTO": "LOTEAMENTO", "VILA": "VILA",
+}
+FM_TITULOS = {
+    "PROF": "PROFESSOR", "PROFA": "PROFESSORA", "DR": "DOUTOR", "DRA": "DOUTORA",
+    "ENG": "ENGENHEIRO", "ENGO": "ENGENHEIRO", "PRES": "PRESIDENTE", "GEN": "GENERAL",
+    "CEL": "CORONEL", "CAP": "CAPITAO", "MAJ": "MAJOR", "SGT": "SARGENTO", "ALM": "ALMIRANTE",
+    "MAL": "MARECHAL", "GOV": "GOVERNADOR", "PE": "PADRE", "STA": "SANTA", "STO": "SANTO",
+    "SRA": "SENHORA", "JR": "JUNIOR", "VER": "VEREADOR", "DES": "DESEMBARGADOR",
+    "MIN": "MINISTRO", "CONS": "CONSELHEIRO", "MONS": "MONSENHOR", "VISC": "VISCONDE",
+    "BRG": "BRIGADEIRO", "REIT": "REITOR",
+}
+FM_PREPOSICOES = {"DE", "DA", "DO", "DAS", "DOS", "E", "D"}
+
+
+def fm_sem_acento(t: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(t))
+                   if not unicodedata.combining(c))
+
+
+def fm_normaliza(nome) -> str:
+    """Nome canonico de logradouro: sem acento, maiusculo, sem pontuacao, tipo e titulo expandidos.
+
+    E a chave de casamento entre a fonte oficial, que escreve "Av. Prof. Magalhaes Neto", e o OSM,
+    que escreve "Avenida Professor Magalhaes Neto".
+    """
+    if nome is None or str(nome).strip() == "" or str(nome).lower() == "nan":
+        return ""
+    t = fm_sem_acento(nome).upper().replace("'", " ").replace("`", " ")
+    t = re.sub(r"[^A-Z0-9 ]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    saida = []
+    for i, p in enumerate(t.split(" ")):
+        if i == 0 and p in FM_TIPOS_LOGRADOURO:
+            saida.append(FM_TIPOS_LOGRADOURO[p])
+        else:
+            saida.append(FM_TITULOS.get(p, p))
+    return " ".join(saida)
+
+
+def fm_nucleo(nome) -> str:
+    """Nome sem o tipo de logradouro e sem preposicao. Usado so para SUGERIR candidato ao audito
+    manual, nunca para casar automaticamente: "Rua X" e "Avenida X" podem ser vias diferentes."""
+    t = fm_normaliza(nome)
+    if not t:
+        return ""
+    ps = t.split(" ")
+    if ps[0] in set(FM_TIPOS_LOGRADOURO.values()):
+        ps = ps[1:]
+    return " ".join(p for p in ps if p not in FM_PREPOSICOES)
+
+
+def fm_aglomera(gdf, raio_m: float):
+    """Rotula os trechos em grupos espacialmente contiguos (uniao com folga de raio_m).
+    Serve para detectar homonimo: o mesmo nome em partes distantes da cidade."""
+    import geopandas as gpd
+    if len(gdf) == 0:
+        return pd.Series([], dtype="int64")
+    partes = list(gpd.GeoSeries(gdf.geometry.buffer(raio_m), crs=gdf.crs).union_all().geoms) \
+        if hasattr(gdf.geometry.buffer(raio_m).union_all(), "geoms") \
+        else [gdf.geometry.buffer(raio_m).union_all()]
+    grupos = gpd.GeoDataFrame({"grupo": range(len(partes))}, geometry=partes, crs=gdf.crs)
+    j = gpd.sjoin(gdf[["geometry"]], grupos, how="left", predicate="intersects")
+    return j.groupby(level=0).grupo.min()
+
+
+def fm_casar_logradouros(vias, tabela, campo_nome, equivalencias=None, raio_homonimo=400.0):
+    """Casa cada logradouro de uma tabela oficial com os trechos do OSM, por nome normalizado.
+
+    Duas regras, nesta ordem, e nada alem delas:
+      1. casamento EXATO do nome normalizado;
+      2. casamento MANUAL AUDITADO, so para os pares escritos no manifesto (lista `equivalencias`),
+         cada um com a justificativa que o acompanha.
+    O nucleo do nome (sem tipo e sem preposicao) NAO casa automaticamente: so entra no relatorio de
+    candidatos, para o audito manual decidir. Devolve (pares, auditoria).
+    """
+    equivalencias = equivalencias or []
+    v = vias.copy()
+    v["_norm"] = v.nome.map(fm_normaliza)
+    v["_nuc"] = v.nome.map(fm_nucleo)
+    por_norm = {k: g for k, g in v[v._norm != ""].groupby("_norm")}
+    por_nuc = {k: g for k, g in v[v._nuc != ""].groupby("_nuc")}
+    mapa_manual = {}
+    for eq in equivalencias:
+        mapa_manual[fm_normaliza(eq["oficial"])] = eq
+
+    pares, auditoria = [], []
+    for _, r in tabela.iterrows():
+        oficial = str(r[campo_nome])
+        nn, nuc = fm_normaliza(oficial), fm_nucleo(oficial)
+        tipo, alvo, just = None, None, ""
+        if nn in por_norm:
+            tipo, alvo = "exato", por_norm[nn]
+        elif nn in mapa_manual:
+            eq = mapa_manual[nn]
+            alvo_norm = fm_normaliza(eq["osm"])
+            if alvo_norm in por_norm:
+                tipo, alvo, just = "manual auditado", por_norm[alvo_norm], eq.get("justificativa", "")
+            else:
+                just = f"equivalencia declarada para '{eq['osm']}', que nao existe no OSM do recorte"
+        cand = sorted(set(por_nuc[nuc].nome.dropna())) if nuc in por_nuc else []
+        linha = dict(r)
+        linha.update({"nome_normalizado": nn, "casamento": tipo or "nao casado",
+                      "justificativa": just,
+                      "candidatos_por_nucleo": "; ".join(cand[:6]),
+                      "trechos_casados": 0, "km_casados": 0.0, "grupos_espaciais": 0,
+                      "bairros": ""})
+        if alvo is not None:
+            grupos = fm_aglomera(alvo, raio_homonimo)
+            ng = int(grupos.nunique())
+            linha["trechos_casados"] = len(alvo)
+            linha["km_casados"] = round(alvo.extensao_m.sum() / 1000, 3)
+            linha["grupos_espaciais"] = ng
+            linha["bairros"] = "; ".join(sorted({str(b) for b in alvo.get("bairro", [])
+                                                 if b and str(b) != "nan"}))
+            for osm_id, ext, gr in zip(alvo.osm_id, alvo.extensao_m,
+                                       grupos.reindex(alvo.index).fillna(-1)):
+                p = dict(r)
+                p.update({"osm_id": int(osm_id), "extensao_m": float(ext),
+                          "casamento": tipo, "nome_osm": alvo.nome.iloc[0],
+                          "grupo_espacial": int(gr), "grupos_espaciais": ng})
+                pares.append(p)
+        auditoria.append(linha)
+    return pd.DataFrame(pares), pd.DataFrame(auditoria)
+
+
+def fm_fonte_limite_velocidade(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte do tipo `limite_velocidade_por_logradouro`: lista oficial de limite por logradouro.
+
+    Grava `vias_limite_oficial` (um registro por trecho casado) SEM TOCAR em
+    velocidade_regulamentada do OSM, e mede a concordancia entre as duas em trechos e em km.
+    """
+    import geopandas as gpd
+    gpkg = ctx["gpkg"]
+    vias = ctx["vias"]
+    alvo = f.get("municipio_alvo") or ctx.get("fm_municipio_alvo")
+    v = vias[vias.classe_funcional.isin(MOTORIZADAS)]
+    if alvo:
+        v = v[v.municipio == alvo]
+    v = v.copy()
+    log(f"  universo de casamento: {len(v)} trechos motorizados"
+        + (f" em {alvo}" if alvo else "") + f", {v.extensao_m.sum()/1000:,.1f} km")
+
+    tab = pd.read_csv(base / f["arquivo"])
+    campo_obs = f.get("campo_observacao")
+    marca_zona = f.get("marca_zona", "zona|entorno")
+    e_zona = tab[campo_obs].fillna("").str.contains(marca_zona, case=False) if campo_obs \
+        else pd.Series(False, index=tab.index)
+    zonas, ruas = tab[e_zona].copy(), tab[~e_zona].copy()
+
+    pares, aud = fm_casar_logradouros(v, ruas, f["campo_logradouro"],
+                                      f.get("equivalencias"), f.get("raio_homonimo_m", 400.0))
+    lim = f["campo_limite"]
+    if len(pares):
+        pares = pares.rename(columns={lim: "maxspeed_oficial", f["campo_logradouro"]: "logradouro_oficial"})
+        pares["maxspeed_oficial_fonte"] = f["fonte"]
+        pares["maxspeed_oficial_data"] = f["data"]
+        # conf cai para baixa quando o mesmo nome aparece em partes distantes da cidade: nao se
+        # sabe a qual delas o limite oficial se refere, e supor seria inventar.
+        pares["maxspeed_oficial_conf"] = pares.casamento.map(
+            {"exato": "alta", "manual auditado": "media"}).fillna("baixa")
+        pares.loc[pares.grupos_espaciais > 1, "maxspeed_oficial_conf"] = "baixa"
+        pares["homonimo_suspeito"] = pares.grupos_espaciais > 1
+        osm = vias.set_index("osm_id")
+        pares["maxspeed_osm"] = pares.osm_id.map(osm.velocidade_regulamentada)
+        pares["hierarquia"] = pares.osm_id.map(osm.hierarquia)
+        pares["classe_funcional"] = pares.osm_id.map(osm.classe_funcional)
+        pares["diferenca_kmh"] = pares.maxspeed_osm - pares.maxspeed_oficial
+        geo = vias.set_index("osm_id").geometry
+        g = gpd.GeoDataFrame(pares, geometry=pares.osm_id.map(geo).values, crs=vias.crs)
+        gravar(g, gpkg, f.get("camada", "vias_limite_oficial"),
+               f"Limite de velocidade OFICIAL por trecho, de {f['fonte']} ({f['data']}). "
+               "NAO sobrescreve velocidade_regulamentada do OSM: as duas convivem para que a "
+               "divergencia seja mensuravel. maxspeed_oficial_conf: alta = nome casou exato; "
+               "media = casamento manual auditado. " + f.get("licenca", ""))
+        ctx["fm_limite_oficial"] = g
+
+        com = pares[pares.maxspeed_osm.notna()]
+        conc = pd.DataFrame([{
+            "trechos_com_limite_oficial": len(pares),
+            "km_com_limite_oficial": round(pares.extensao_m.sum() / 1000, 2),
+            "trechos_com_maxspeed_no_osm": len(com),
+            "km_com_maxspeed_no_osm": round(com.extensao_m.sum() / 1000, 2),
+            "cobertura_do_osm_pct": round(100 * len(com) / max(len(pares), 1), 1),
+            "cobertura_do_osm_km_pct": round(
+                100 * com.extensao_m.sum() / max(pares.extensao_m.sum(), 1e-9), 1),
+            "iguais": int((com.diferenca_kmh == 0).sum()),
+            "iguais_pct": round(100 * (com.diferenca_kmh == 0).sum() / max(len(com), 1), 1),
+            "iguais_km_pct": round(100 * com.extensao_m[com.diferenca_kmh == 0].sum()
+                                   / max(com.extensao_m.sum(), 1e-9), 1),
+            "ate_10_kmh": int((com.diferenca_kmh.abs() <= 10).sum()),
+            "ate_10_kmh_pct": round(100 * (com.diferenca_kmh.abs() <= 10).sum() / max(len(com), 1), 1),
+            "osm_acima_do_oficial": int((com.diferenca_kmh > 0).sum()),
+            "osm_abaixo_do_oficial": int((com.diferenca_kmh < 0).sum()),
+        }])
+        tabela_simples(gpkg, "limite_oficial_concordancia", conc,
+                       "Concordancia entre a velocidade regulamentada do OSM e o limite oficial do "
+                       "orgao municipal, nos trechos em que as duas existem. Em trechos e em km.")
+        ctx["fm_concordancia"] = conc
+        div = (com[com.diferenca_kmh != 0]
+               .groupby(["logradouro_oficial", "maxspeed_oficial", "maxspeed_osm"])
+               .agg(trechos=("osm_id", "size"), km=("extensao_m", lambda x: round(x.sum() / 1000, 2)))
+               .reset_index().sort_values("km", ascending=False))
+        tabela_simples(gpkg, "limite_oficial_divergencias", div,
+                       "Divergencias entre OSM e limite oficial, por logradouro e par de valores. "
+                       "Divergencia nao e necessariamente erro do OSM: pode ser o OSM guardando o "
+                       "limite anterior a readequacao, ou trecho da via fora do trecho readequado.")
+        ctx["fm_divergencias"] = div
+
+    tabela_simples(gpkg, "limite_oficial_auditoria", aud,
+                   "Auditoria do casamento de nome, uma linha por logradouro da fonte oficial. "
+                   "casamento: exato, manual auditado ou nao casado. candidatos_por_nucleo lista o "
+                   "que o nucleo do nome sugeriu, para leitura humana; nucleo NAO casa sozinho. "
+                   "grupos_espaciais > 1 e suspeita de homonimo em pontos distantes da cidade.")
+    ctx["fm_auditoria"] = aud
+
+    if len(zonas):
+        z = zonas.copy()
+        z["situacao"] = "nao espacializada"
+        z["motivo"] = ("zona ou entorno sem poligono publicado pelo orgao. Nao foi atribuida a "
+                       "nenhum trecho: atribuir por nome do bairro ou a olho seria inventar dado.")
+        z["fonte"] = f["fonte"]
+        z["data"] = f["data"]
+        tabela_simples(gpkg, "limite_oficial_zonas_nao_espacializadas", z,
+                       "Zonas da fonte oficial (zona 30, regiao de transito calmo, entorno de "
+                       "equipamento) que NAO entraram na base por falta de poligono publico.")
+        ctx["fm_zonas"] = z
+
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f["data"],
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": "sim, camada " + f.get("camada", "vias_limite_oficial"),
+        "observacao": (f"{len(ruas)} logradouros e {len(zonas)} zonas na fonte; "
+                       f"{int((aud.casamento != 'nao casado').sum())} logradouros casados com o OSM"),
+    })
+
+
+def fm_fonte_pontos(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte do tipo `pontos`: camada de ponto do orgao municipal (fiscalizacao eletronica, etc.).
+
+    Grava a camada e, quando pedido, cruza com os tipos de controle_trafego do OSM nos raios
+    padrao, medindo precisao e revocacao em cada sentido.
+    """
+    import geopandas as gpd
+    gpkg = ctx["gpkg"]
+    arq = base / f["arquivo"]
+    if arq.suffix.lower() == ".csv":
+        d = pd.read_csv(arq)
+        g = gpd.GeoDataFrame(d, geometry=gpd.points_from_xy(d[f.get("campo_lon", "lon")],
+                                                            d[f.get("campo_lat", "lat")]),
+                             crs="EPSG:4326")
+    else:
+        g = gpd.read_file(arq)
+    g = g.to_crs(args.crs)
+    rec = ctx["recorte_geo"].to_crs(args.crs).union_all()
+    fora = int((~g.within(rec)).sum())
+    g = g[g.within(rec)].copy()
+    camada = f.get("camada", "fm_" + f["id"])
+    gravar(g, gpkg, camada,
+           f"{f['o_que_e']}. Fonte: {f['fonte']} ({f['data']}). {f.get('licenca', '')}")
+    ctx.setdefault("fm_pontos", {})[f["id"]] = g
+
+    tipos = f.get("cruzar_com_controle") or []
+    if tipos:
+        c = ctx.get("controle")
+        if c is None:
+            c = gpd.read_file(gpkg, layer="controle_trafego")
+            ctx["controle"] = c
+        linhas = []
+        for tipo in tipos:
+            osmp = c[c.tipo == tipo]
+            if ctx.get("fm_municipio_alvo") and "municipio" in osmp.columns:
+                osmp = osmp[osmp.municipio == ctx["fm_municipio_alvo"]]
+            for raio in RAIOS_PAREAMENTO_M:
+                j = gpd.sjoin_nearest(g[["geometry"]].reset_index(), osmp[["osm_id", "geometry"]],
+                                      how="left", max_distance=raio, distance_col="dist_m")
+                of = j.dropna(subset=["osm_id"])["index"].nunique()
+                k = gpd.sjoin_nearest(osmp[["osm_id", "geometry"]], g[["geometry"]].reset_index(),
+                                      how="left", max_distance=raio, distance_col="dist_m")
+                om = k.dropna(subset=["index"]).osm_id.nunique()
+                linhas.append({
+                    "fonte_municipal": f["id"], "tipo_no_osm": tipo, "raio_m": raio,
+                    "pontos_oficiais": len(g), "oficiais_com_par_no_osm": of,
+                    "revocacao_do_osm_pct": round(100 * of / max(len(g), 1), 1),
+                    "pontos_osm": len(osmp), "osm_com_par_no_oficial": om,
+                    "precisao_do_osm_pct": round(100 * om / max(len(osmp), 1), 1),
+                    "principal": raio == 30,
+                })
+        cruz = pd.DataFrame(linhas)
+        tabela_simples(gpkg, f"fm_{f['id']}_x_osm", cruz,
+                       f"Cruzamento de {f['o_que_e']} com o controle de trafego do OSM, por tipo e "
+                       "raio, com 30 m como medida principal. Pareamento por distancia mede "
+                       "proximidade, nao identidade.")
+        ctx.setdefault("fm_cruzamentos", {})[f["id"]] = cruz
+
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f["data"],
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": f"sim, camada {camada}",
+        "observacao": f"{len(g)} pontos no recorte" + (f"; {fora} fora do recorte" if fora else ""),
+    })
+
+
+def fm_fonte_geometria(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte do tipo `geometria`: qualquer camada vetorial do orgao municipal, gravada como esta."""
+    import geopandas as gpd
+    gpkg = ctx["gpkg"]
+    g = gpd.read_file(base / f["arquivo"]).to_crs(args.crs)
+    camada = f.get("camada", "fm_" + f["id"])
+    gravar(g, gpkg, camada,
+           f"{f['o_que_e']}. Fonte: {f['fonte']} ({f['data']}). {f.get('licenca', '')}")
+    ctx.setdefault("fm_geometria", {})[f["id"]] = g
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f["data"],
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": f"sim, camada {camada}",
+        "observacao": f"{len(g)} feicoes",
+    })
+
+
+def fm_fonte_tabela(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte do tipo `tabela`: dado agregado sem geometria (sinistro por logradouro, extensao de
+    ciclovia por trecho, boletim de fluidez). Entra como tabela, sem fingir georreferenciamento."""
+    gpkg = ctx["gpkg"]
+    d = pd.read_csv(base / f["arquivo"])
+    nome = f.get("camada", "fm_" + f["id"])
+    tabela_simples(gpkg, nome, d,
+                   f"{f['o_que_e']}. Fonte: {f['fonte']} ({f['data']}). {f.get('licenca', '')}")
+    ctx.setdefault("fm_tabelas", {})[f["id"]] = d
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f["data"],
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": f"sim, tabela {nome}",
+        "observacao": f"{len(d)} linhas, sem geometria",
+    })
+
+
+def fm_fonte_nao_entrou(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte conferida que NAO entra na base. Fica registrada com o motivo, porque a ausencia
+    tambem e resultado: quem abrir a base depois precisa saber o que foi procurado e nao existia."""
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f.get("data", ""),
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": "nao",
+        "observacao": f.get("motivo", "sem motivo declarado no manifesto"),
+    })
+
+
+def fm_fonte_atributo_por_logradouro(args, ctx, f, base: Path, registro: list) -> None:
+    """Fonte do tipo `atributo_por_logradouro`: qualquer atributo oficial declarado por nome de
+    logradouro (area de restricao de circulacao, trecho de obra, regulamentacao de estacionamento).
+
+    Usa o mesmo casamento de nome do limite de velocidade, com a mesma auditoria, e grava uma
+    camada de linha com os campos declarados no manifesto. Nao mexe em atributo do OSM.
+    """
+    import geopandas as gpd
+    gpkg = ctx["gpkg"]
+    vias = ctx["vias"]
+    alvo = f.get("municipio_alvo") or ctx.get("fm_municipio_alvo")
+    v = vias[vias.classe_funcional.isin(MOTORIZADAS)] if f.get("so_motorizadas", True) else vias
+    if alvo:
+        v = v[v.municipio == alvo]
+    # filtro_bairro restringe o universo de casamento a um bairro: e o que resolve homonimo quando
+    # a propria fonte diz a que bairro a regra se aplica (area de restricao, por exemplo).
+    if f.get("filtro_bairro"):
+        v = v[v.bairro.isin([f["filtro_bairro"]] if isinstance(f["filtro_bairro"], str)
+                            else f["filtro_bairro"])]
+    log(f"  universo de casamento: {len(v)} trechos")
+    tab = pd.read_csv(base / f["arquivo"])
+    pares, aud = fm_casar_logradouros(v.copy(), tab, f["campo_logradouro"],
+                                      f.get("equivalencias"), f.get("raio_homonimo_m", 400.0))
+    camada = f.get("camada", "fm_" + f["id"])
+    if len(pares):
+        pares["atributo_fonte"] = f["fonte"]
+        pares["atributo_data"] = f["data"]
+        geo = vias.set_index("osm_id").geometry
+        g = gpd.GeoDataFrame(pares, geometry=pares.osm_id.map(geo).values, crs=vias.crs)
+        gravar(g, gpkg, camada,
+               f"{f['o_que_e']}. Casamento por nome de logradouro contra o OSM. Fonte: "
+               f"{f['fonte']} ({f['data']}). {f.get('licenca', '')}")
+        ctx.setdefault("fm_atributos", {})[f["id"]] = g
+    tabela_simples(gpkg, camada + "_auditoria", aud,
+                   f"Auditoria do casamento de nome de {f['o_que_e']}.")
+    registro.append({
+        "id": f["id"], "o_que_e": f["o_que_e"], "url": f.get("url", ""),
+        "formato": f.get("formato", ""), "data": f["data"],
+        "licenca_ou_termo": f.get("licenca", ""),
+        "entrou_na_base": (f"sim, camada {camada}" if len(pares) else "nao, nenhum nome casou"),
+        "observacao": (f"{len(tab)} logradouros na fonte; "
+                       f"{int((aud.casamento != 'nao casado').sum())} casados; "
+                       f"{len(pares)} trechos"),
+    })
+
+
+FM_DISPATCH = {
+    "limite_velocidade_por_logradouro": fm_fonte_limite_velocidade,
+    "atributo_por_logradouro": fm_fonte_atributo_por_logradouro,
+    "pontos": fm_fonte_pontos,
+    "geometria": fm_fonte_geometria,
+    "tabela": fm_fonte_tabela,
+    "nao_entrou": fm_fonte_nao_entrou,
+}
+
+
+def etapa_fontes_municipais(args, ctx) -> None:
+    """Incorpora dado publicado por orgao municipal, conforme um manifesto JSON.
+
+    Nao roda sem --fontes-municipais: e etapa generica e so faz sentido com o manifesto do
+    municipio em questao. O manifesto declara, por fonte, o que e, URL, formato, data, licenca ou
+    termo e o tipo. Cada fonte conferida fica na tabela `fontes_municipais`, inclusive as que NAO
+    entraram na base, com o motivo.
+    """
+    import geopandas as gpd
+    if not args.fontes_municipais:
+        log("  sem --fontes-municipais: etapa ignorada (e generica, precisa do manifesto)")
+        return
+    man_path = Path(args.fontes_municipais).expanduser()
+    man = json.loads(man_path.read_text(encoding="utf-8"))
+    base = man_path.parent
+    gpkg = ctx["gpkg"]
+    ctx["fm_municipio_alvo"] = man.get("municipio_alvo")
+    if ctx.get("vias") is None:
+        ctx["vias"] = gpd.read_file(gpkg, layer="vias")
+    if ctx.get("recorte_geo") is None:
+        ctx["recorte_geo"] = gpd.read_file(gpkg, layer="recorte")
+    log(f"  manifesto: {man_path} | {len(man['fontes'])} fontes | "
+        f"municipio alvo: {ctx['fm_municipio_alvo'] or '(todo o recorte)'}")
+
+    registro = []
+    for f in man["fontes"]:
+        tipo = f.get("tipo", "nao_entrou")
+        if tipo not in FM_DISPATCH:
+            log(f"  fonte {f['id']}: tipo desconhecido '{tipo}', ignorada")
+            continue
+        log(f"  fonte {f['id']} ({tipo})")
+        FM_DISPATCH[tipo](args, ctx, f, base, registro)
+
+    reg = pd.DataFrame(registro)
+    tabela_simples(gpkg, "fontes_municipais", reg,
+                   "Registro das fontes de orgao municipal conferidas nesta base: o que e, URL, "
+                   "formato, data, licenca ou termo e se entrou na base. Dado publico de orgao "
+                   "publico e registrado como tal: NENHUMA licenca aberta e presumida aqui.")
+    ctx["fontes_municipais"] = reg
+    log("  fontes municipais:\n" + reg[["id", "entrou_na_base", "observacao"]].to_string(index=False))
+
+
 def _camadas(gpkg: Path) -> set[str]:
     con = sqlite3.connect(gpkg)
     try:
@@ -1649,9 +2138,9 @@ def _camadas(gpkg: Path) -> set[str]:
 
 # ----------------------------------------------------------------------------- principal
 
-ETAPAS = ["recorte", "extrair", "vias", "controle", "transporte", "gtfs", "completude", "mapas",
-          "mapillary", "validacao"]
-ETAPAS_PADRAO = ETAPAS[:8]   # mapillary e validacao so entram quando pedidas: dependem de API
+ETAPAS = ["recorte", "extrair", "vias", "controle", "transporte", "gtfs", "fontes_municipais",
+          "completude", "mapas", "mapillary", "validacao"]
+ETAPAS_PADRAO = ETAPAS[:9]   # mapillary e validacao so entram quando pedidas: dependem de API
 
 
 def main(argv=None):
@@ -1677,6 +2166,10 @@ def main(argv=None):
     p.add_argument("--etapas", default=",".join(ETAPAS_PADRAO),
                    help="etapas a rodar, em ordem: " + ",".join(ETAPAS)
                         + " (padrao: todas menos mapillary e validacao)")
+    p.add_argument("--fontes-municipais", default=None,
+                   help="manifesto JSON das fontes de orgao municipal (etapa fontes_municipais). "
+                        "Sem ele a etapa nao faz nada: e generica e depende do manifesto do "
+                        "municipio")
     p.add_argument("--mapillary-sintetico", action="store_true",
                    help="roda a etapa mapillary com dado sintetico, sem chamar a API")
     p.add_argument("--mapillary-max-janelas", type=int, default=None,
@@ -1713,6 +2206,7 @@ def main(argv=None):
 
     fn = {"recorte": etapa_recorte, "extrair": etapa_extrair, "vias": etapa_vias,
           "controle": etapa_controle, "transporte": etapa_transporte, "gtfs": etapa_gtfs,
+          "fontes_municipais": etapa_fontes_municipais,
           "completude": etapa_completude, "mapas": etapa_mapas,
           "mapillary": etapa_mapillary, "validacao": etapa_validacao}
     # etapas posteriores precisam do recorte em memoria; se nao vier da etapa, le do GPKG
