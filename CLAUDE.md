@@ -5285,3 +5285,15 @@ bin/rede_aberta.py a rodar depois da fase 2, para nao disputar a escrita no mesm
   Licao: o token do Mapillary vem por variavel de ambiente (MAPILLARY_TOKEN exportado do .env no lancamento); sem ela o
   modulo cai em modo SINTETICO sem falhar, e foi o que aconteceu na primeira tentativa. Modo sintetico silencioso e
   armadilha: o aviso existe no log, mas a camada gravada tem o mesmo nome da real.
+
+03/12/2026 19h10 - DECISOES DO MATEUS
+  - gemini-4-argon sai em 15/12/2026 (redireciona sozinho para gemini-4-carbon). Titular novo: gemini-4-carbon (decisao
+    dele). Medicao comparativa em /mnt/nvme_lexar/migracao_argon_20261203; a troca em config/papeis.json e no ARGON_MODELO
+    do Windows entra depois dela, com o campo teste reescrito. Pediu ampliar o corte de ~45-60 s: o corte e do cliente
+    (Claude Desktop/ponte), nao configuravel no servidor; a saida e o modo assincrono (job_id + consulta), em construcao
+    em /mnt/nvme_lexar/argon_assincrono_20261203.
+  - Google Workspace (e-mail de 30/11/2026: limites por projeto a partir de 01/02/2027, nivel Scaled pago a partir de
+    01/04/2027, MCP obrigatorio para agente de IA acessar dado do Workspace, proibicao de agente extrair dado e guardar
+    derivado por longo prazo): o projeto citado "rcolne-mateus" e o do rclone (remoto gdrive com client_id proprio: backup
+    restic e montagem ~/GoogleDrive). REGRA aceita por Mateus: o rclone serve so para backup e sincronizacao; agente
+    NUNCA le o Drive pela montagem do rclone. Conferir em fev/2027 o uso no painel novo contra o limite gratuito.
