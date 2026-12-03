@@ -5297,3 +5297,45 @@ bin/rede_aberta.py a rodar depois da fase 2, para nao disputar a escrita no mesm
     derivado por longo prazo): o projeto citado "rcolne-mateus" e o do rclone (remoto gdrive com client_id proprio: backup
     restic e montagem ~/GoogleDrive). REGRA aceita por Mateus: o rclone serve so para backup e sincronizacao; agente
     NUNCA le o Drive pela montagem do rclone. Conferir em fev/2027 o uso no painel novo contra o limite gratuito.
+
+03/12/2026 19h20 - ARGON ASSINCRONO: O CORTE DE ~60 s E DO CLIENTE, E A SAIDA E JOB_ID
+  REGRA, para nao ser rediscutida: o corte de ~45-60 s na resposta de ferramenta MCP e do CLIENTE
+  (Claude Desktop/ponte), nao do servidor. Medido em 29/10/2026 como independente de timeout_s.
+  Nao existe nada a aumentar do nosso lado. A saida para chamada longa e o MODO ASSINCRONO:
+  devolver job_id na hora e buscar o resultado por consulta curta. Vale para o ollama-remote (ja
+  era) e agora para o argon-auditor. Servidor novo com chamada acima de ~45 s nasce assim.
+  O QUE ENTROU em mcp/windows/argon_mcp.py (nada no bin/argon_core.py: o que entrou e transporte,
+  nao logica de auditoria, e espelho de prompt duplicado vira criterio duplicado):
+  - argon_auditar_metodologia, argon_fiscalizar_codigo, argon_prova_independente e
+    argon_auditar_estruturado ganharam background: em branco (padrao) e assincrono; False e o
+    primeiro plano de antes, byte a byte; True e assincrono explicito.
+  - argon_consultar_job(job_id, aguardar_s=40): espera ate aguardar_s e devolve o parecer, ou
+    "AINDA RODANDO, Xs decorridos". Teto de 40 s por consulta para a resposta DA CONSULTA caber no
+    corte. Consulta que volta sem resultado nao interrompe nada e pode ser repetida sem limite.
+  - Duas threads por job. A que trabalha NAO escreve no arquivo de job; quem escreve e a que vigia
+    o teto de 30 min. Se a trabalhadora escrevesse, o resultado atrasado sobrescreveria o erro de
+    teto e o teto seria decorativo. Thread nao se mata por dentro em Python, e o erro diz isso em
+    vez de fingir cancelamento: a thread segue ocupada ate a nuvem responder, e o processo so se
+    livra dela no reinicio do Claude Desktop.
+  - Pasta de jobs em <temp do sistema>\argon_jobs, LOCAL do Windows. ARGON_JOBS_DIR substitui, mas
+    caminho dentro da arvore do ecossistema e RECUSADO em codigo e volta ao padrao, porque do lado
+    do Windows aquela pasta e receiveonly no Syncthing. Gravacao atomica sob trava, toda cadeia
+    censurada antes do disco, nem credencial nem o material enviado no arquivo, limpeza acima de
+    7 dias, job concluido reconsultavel nesses 7 dias.
+  TESTE SEM NUVEM, com o padrao a repetir: importar o ARQUIVO REAL com stub do pacote mcp e trocar
+  _carregar_nucleo (nao _chamar_nucleo) por um nucleo falso que dorme N segundos e devolve texto
+  fixo, com chave falsa dentro do texto e da excecao simulada. Trocar a camada de baixo mantem a
+  censura e o tratamento de excecao do arquivo real sendo exercitados; trocar a de cima testaria o
+  duble. 45 verificacoes, 45 passaram. Com nucleo de 90 s: disparo em 0,001 s, consulta de 5 s diz
+  AINDA RODANDO, aguardar_s=999 fica em 40,0 s, parecer na terceira consulta.
+  PROVA PELA VIA REAL DO FASTMCP (mcp 1.29.0 em ~/TransportMCP/.venv): esquema com background como
+  anyOf boolean/null, default null, nas quatro, e argon_consultar_job com job_id obrigatorio; por
+  call_tool, com nucleo de 70 s, disparo em 0,001 s e parecer na segunda consulta.
+  MATEUS PRECISA REINICIAR O CLAUDE DESKTOP para o esquema novo aparecer. Sem .bat: este servidor
+  roda da copia sincronizada (a unica excecao da regra "espelho nao e producao"). Conferir pelo
+  ESQUEMA depois do reinicio, nunca pela leitura do arquivo.
+  Relatorio em /mnt/nvme_lexar/argon_assincrono_20261203/logs/RELATORIO.md e copia em
+  "D:\95 - TEMP\argon_assincrono_20261203_RELATORIO.md". Diario em logs/diario.md. Copia anterior
+  do servidor em argon_mcp.py.antes_assincrono, na mesma pasta da tarefa.
+  NAO TOCADO de proposito: bench/, config/papeis.json e a pasta migracao_argon_20261203. A troca do
+  titular para o gemini-4-carbon continua pendente da medicao comparativa que roda em paralelo.

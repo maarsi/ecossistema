@@ -11,6 +11,7 @@ concluir calculo relevante:
   argon_prova_independente   rotina de recalculo escrita pelo Argon, para rodar na Ubuntu
   argon_auditar_estruturado  parecer em JSON por esquema, com lista de verificacao do dominio
                              e a faixa de aceitacao vinda do PACOTE, nunca do prompt (29/11/2026)
+  argon_consultar_job        busca o resultado de uma chamada disparada em segundo plano (03/12/2026)
 
 AS TRES PRIMEIRAS NAO MUDARAM em 29/11/2026, nem no nome, nem nos parametros, nem no prompt que
 elas carregam: o esquema da ferramenta no Claude Desktop continua o mesmo para elas. A quarta e
@@ -18,6 +19,22 @@ acrescimo. Como este servidor roda da copia que o Syncthing mantem, o esquema no
 depois de REINICIAR o Claude Desktop; nao e preciso nenhum .bat, porque nada foi instalado, so
 sincronizado. Enquanto o reinicio nao acontecer, a ferramenta nova nao existe para o aplicativo, e
 as tres antigas seguem funcionando.
+
+O CORTE DE ~60 s E DO CLIENTE, NAO DESTE SERVIDOR (03/12/2026). Quem desiste de esperar e o Claude
+Desktop, na chamada de ferramenta: medido em 29/10/2026, a resposta corta em ~60 s
+INDEPENDENTEMENTE de qualquer timeout do servidor. Aumentar timeout aqui nao resolve nada, porque o
+limite nao e nosso. A saida, a mesma que ja funciona no ollama-remote, e o MODO ASSINCRONO: as
+quatro ferramentas longas passam a devolver NA HORA um job_id, o trabalho segue numa thread deste
+processo e o resultado se busca com argon_consultar_job, que espera no maximo 40 s por consulta e
+pode ser repetida. Quem quiser o comportamento antigo passa background=False, com o risco de perder
+a saida. O motivo pratico: o gemini-4-carbon, titular a partir de 15/12/2026, gasta mais tempo por
+pergunta dificil do que o gemini-4-argon, e passar do corte deixou de ser excecao.
+
+PASTA DE JOBS LOCAL. Os arquivos de job ficam em <temp do sistema>/argon_jobs, FORA da pasta
+sincronizada: no Windows a pasta ecossistema e receiveonly no Syncthing, e gravar nela deixa o par
+fora de sincronia ou perde o arquivo no primeiro override. Nenhum arquivo de job guarda credencial
+nem o material enviado, so estado, horarios, o parecer pronto e o erro ja censurado. Jobs com mais
+de 7 dias sao apagados.
 
 FONTE UNICA DA LOGICA. Este arquivo nao reimplementa nada: toda a regra de auditoria (prompts,
 censura de credencial, recusa em vez de truncar, exigencia de material nao sigiloso) vive em
@@ -42,11 +59,17 @@ substituir o dado por sintetico ou agregado e enviar apenas a formulacao e a rot
 A CHAVE NUNCA FICA NO CODIGO: vem do bloco "env" deste servidor, na variavel GEMINI_API_KEY.
 Nenhuma mensagem de erro daqui sai sem passar pela censura de argon_core.censurar().
 """
+import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
+import tempfile
+import threading
+import time
 import traceback
+import uuid
 
 try:
     from mcp.server.fastmcp import FastMCP
@@ -106,7 +129,6 @@ def _carregar_nucleo():
 def _censurar_cru(texto):
     """Censura de emergencia, para o caso em que o proprio nucleo nao carregou e portanto a
     funcao boa nao esta disponivel."""
-    import re
     s = str(texto)
     s = re.sub(r"(?i)(\bkey=)[^&\s'\"]+", r"\1<chave_censurada>", s)
     s = re.sub(r"\bAIza[0-9A-Za-z_\-]{10,}", "<chave_censurada>", s)
@@ -116,19 +138,210 @@ def _censurar_cru(texto):
     return s
 
 
-def _executar(funcao, *args, **kwargs):
-    """Chama o nucleo e devolve texto. Toda excecao sai censurada, inclusive o traceback."""
+def _chamar_nucleo(funcao, *args, **kwargs):
+    """Chama o nucleo e devolve (texto, erro), sendo exatamente um dos dois None. Toda excecao sai
+    censurada, inclusive o traceback. Separada de _executar para que o modo assincrono possa gravar
+    o erro no campo proprio do arquivo de job em vez de embutir no texto do resultado."""
     nucleo, erro = _carregar_nucleo()
     if nucleo is None:
-        return f"ERRO DE INSTALACAO: {erro}"
+        return None, f"ERRO DE INSTALACAO: {erro}"
     try:
-        return funcao(nucleo, *args, **kwargs)
+        return funcao(nucleo, *args, **kwargs), None
     except Exception as e:
         bruto = f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}"
         try:
-            return "ERRO: " + nucleo.censurar(bruto)
+            return None, "ERRO: " + nucleo.censurar(bruto)
         except Exception:
-            return "ERRO: " + _censurar_cru(bruto)
+            return None, "ERRO: " + _censurar_cru(bruto)
+
+
+def _executar(funcao, *args, **kwargs):
+    """Primeiro plano: devolve texto, com o erro censurado no lugar do texto. Comportamento
+    identico ao anterior a 03/12/2026, para quem passar background=False."""
+    texto, erro = _chamar_nucleo(funcao, *args, **kwargs)
+    return texto if erro is None else erro
+
+
+# ----------------------------------------------------------------------
+# MODO ASSINCRONO (03/12/2026). Ver o cabecalho: o corte e do cliente.
+# ----------------------------------------------------------------------
+TETO_JOB_S = 1800            # 30 min de duracao maxima por job
+TETO_AGUARDO_S = 40          # espera maxima por consulta, para caber no corte de ~60 s da ponte
+VALIDADE_JOB_DIAS = 7
+_INTERVALO_SONDA_S = 0.4
+_TRAVA_JOBS = threading.Lock()
+_RAIZ_ESPELHO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _dentro_de(caminho, raiz):
+    try:
+        raiz = os.path.abspath(raiz)
+        return os.path.commonpath([os.path.abspath(caminho), raiz]) == raiz
+    except ValueError:
+        return False          # unidades diferentes no Windows: nao esta dentro
+
+
+def _pasta_jobs():
+    """Pasta de jobs LOCAL desta maquina. Padrao <temp do sistema>/argon_jobs; ARGON_JOBS_DIR
+    substitui. Caminho que caia dentro da arvore sincronizada do ecossistema e RECUSADO e volta ao
+    padrao: no Windows aquela pasta e receiveonly no Syncthing, e arquivo gravado lah nao propaga e
+    desaparece no primeiro override."""
+    padrao = os.path.join(tempfile.gettempdir(), "argon_jobs")
+    alvo = os.environ.get("ARGON_JOBS_DIR", "").strip().strip('"') or padrao
+    return padrao if _dentro_de(alvo, _RAIZ_ESPELHO) else alvo
+
+
+JOBS_DIR = _pasta_jobs()
+
+
+def _caminho_job(job_id):
+    return os.path.join(JOBS_DIR, f"{job_id}.json")
+
+
+def _id_limpo(job_id):
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(job_id or ""))[:80]
+
+
+def _agora():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _gravar_job(dados):
+    """Gravacao atomica e serializada entre threads. TUDO que vai para o disco passa pela censura:
+    e a garantia, por construcao, de que nenhum arquivo de job contem credencial."""
+    seguro = {k: (_censurar_cru(v) if isinstance(v, str) else v) for k, v in dados.items()}
+    alvo = _caminho_job(seguro["job_id"])
+    temp = f"{alvo}.tmp{os.getpid()}"
+    with _TRAVA_JOBS:
+        os.makedirs(JOBS_DIR, exist_ok=True)
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(seguro, f, ensure_ascii=False, indent=1)
+        os.replace(temp, alvo)
+
+
+def _ler_job(job_id):
+    """Devolve o dicionario do job, ou None se nao houver arquivo utilizavel."""
+    caminho = _caminho_job(job_id)
+    for _ in range(3):
+        try:
+            with open(caminho, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+        except (ValueError, OSError):
+            time.sleep(0.15)
+    return None
+
+
+def _limpar_antigos():
+    """Apaga job com mais de VALIDADE_JOB_DIAS dias, e tambem temporario orfao de processo morto.
+    Nunca levanta: limpeza que derruba a ferramenta e pior que lixo em pasta temporaria."""
+    limite = time.time() - VALIDADE_JOB_DIAS * 86400
+    try:
+        nomes = os.listdir(JOBS_DIR)
+    except OSError:
+        return
+    for nome in nomes:
+        caminho = os.path.join(JOBS_DIR, nome)
+        try:
+            if os.path.isfile(caminho) and os.path.getmtime(caminho) < limite:
+                os.remove(caminho)
+        except OSError:
+            pass
+
+
+def _erro_de_teto():
+    return (f"ERRO: teto de duracao do job excedido ({TETO_JOB_S} s = {TETO_JOB_S // 60} min). O "
+            "resultado foi descartado mesmo que chegue depois. A chamada a nuvem nao pode ser "
+            "interrompida por dentro: a thread segue ocupada ate o Argon responder ou falhar, e o "
+            "processo do servidor so se livra dela quando o Claude Desktop e reiniciado. Repetir "
+            "com material menor, ou dividir a auditoria em partes.")
+
+
+def _disparar(ferramenta, funcao, *args, **kwargs):
+    """Dispara a chamada numa thread, grava o resultado no arquivo de job e devolve NA HORA a
+    instrucao de consulta. Duas threads por job, ambas daemon: a que trabalha e a que vigia o teto
+    de duracao. A thread de trabalho nao escreve no arquivo; quem escreve e a vigia, e por isso o
+    resultado que chega depois do teto nao sobrescreve o erro ja registrado."""
+    _limpar_antigos()
+    job_id = f"{ferramenta}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
+    inicio = _agora()
+    t0 = time.monotonic()
+    comum = {"job_id": job_id, "ferramenta": ferramenta, "inicio": inicio, "teto_s": TETO_JOB_S,
+             "nota": "arquivo de job: nunca contem credencial nem o material enviado"}
+    _gravar_job(dict(comum, estado="rodando", fim=None, resultado=None, erro=None, segundos=None))
+
+    pronto = threading.Event()
+    caixa = {}
+
+    def trabalho():
+        try:
+            caixa["texto"], caixa["erro"] = _chamar_nucleo(funcao, *args, **kwargs)
+        except BaseException as e:      # _chamar_nucleo ja trata Exception; aqui e rede de seguranca
+            caixa["texto"] = None
+            caixa["erro"] = "ERRO: " + _censurar_cru(f"{type(e).__name__}: {e}")
+        finally:
+            pronto.set()
+
+    def vigia():
+        concluiu = pronto.wait(TETO_JOB_S)
+        segundos = round(time.monotonic() - t0, 1)
+        if not concluiu:
+            final = dict(comum, estado="erro", erro=_erro_de_teto(), resultado=None)
+        elif caixa.get("erro"):
+            final = dict(comum, estado="erro", erro=caixa["erro"], resultado=None)
+        else:
+            final = dict(comum, estado="concluido", erro=None, resultado=caixa.get("texto") or "")
+        try:
+            _gravar_job(dict(final, fim=_agora(), segundos=segundos))
+        except Exception:
+            pass                        # disco cheio ou pasta removida: a consulta dira "rodando"
+
+    threading.Thread(target=trabalho, name=f"argon-trab-{job_id}", daemon=True).start()
+    threading.Thread(target=vigia, name=f"argon-vigia-{job_id}", daemon=True).start()
+
+    return (
+        f"[ARGON EM SEGUNDO PLANO] job_id={job_id}\n"
+        f"A chamada de {ferramenta} foi disparada agora e segue rodando nesta maquina. O corte de "
+        f"~60 s e do CLIENTE (Claude Desktop/ponte), nao deste servidor: ele interrompe a espera, "
+        f"nunca o trabalho.\n"
+        f"CONSULTAR: argon_consultar_job('{job_id}'), que espera ate {TETO_AGUARDO_S} s por "
+        f"chamada e pode ser repetida quantas vezes for preciso. Pergunta dificil passa de 60 s com "
+        f"frequencia, e mais ainda no gemini-4-carbon: duas ou tres consultas sao o normal, nao "
+        f"sinal de falha.\n"
+        f"Teto de duracao: {TETO_JOB_S // 60} min. Arquivo do job: {_caminho_job(job_id)} "
+        f"(sem credencial e sem o material enviado).\n"
+        f"Para a resposta na mesma chamada, repetir com background=False: volta ao primeiro plano e "
+        f"perde a saida se passar do corte."
+    )
+
+
+def _despachar(ferramenta, funcao, background):
+    """background None (padrao) ou True: assincrono. False: primeiro plano, como antes."""
+    if background is not None and not background:
+        return _executar(funcao)
+    return _disparar(ferramenta, funcao)
+
+
+def _decorrido_s(dados):
+    """Segundos desde o inicio do job, pelo horario gravado; -1 se nao der para saber."""
+    try:
+        t0 = datetime.datetime.fromisoformat(dados.get("inicio"))
+        return max(0, int((datetime.datetime.now().astimezone() - t0).total_seconds()))
+    except Exception:
+        try:
+            return max(0, int(time.time() - os.path.getmtime(_caminho_job(dados["job_id"]))))
+        except Exception:
+            return -1
+
+
+def _quantos_jobs():
+    """Resumo da pasta de jobs para o diagnostico, sem abrir arquivo nenhum."""
+    try:
+        arquivos = [n for n in os.listdir(JOBS_DIR) if n.endswith(".json")]
+    except OSError:
+        return "ainda nao criada"
+    return f"{len(arquivos)} job(s) nos ultimos {VALIDADE_JOB_DIAS} dias"
 
 
 def _rodape_uso(r):
@@ -138,9 +351,15 @@ def _rodape_uso(r):
 
 
 @mcp.tool()
-def argon_auditar_metodologia(material: str, nao_sigiloso: bool = False, foco: str = "") -> str:
+def argon_auditar_metodologia(material: str, nao_sigiloso: bool = False, foco: str = "",
+                              background: bool | None = None) -> str:
     """Submete METODO ao Argon para leitura critica: premissa fragil, o que a invalidaria,
     alternativa defensavel e impacto no resultado. De 3 a 5 pontos, do mais grave ao menos grave.
+
+    PADRAO ASSINCRONO (03/12/2026). Esta chamada devolve na hora um job_id e o trabalho segue em
+    segundo plano; o parecer se busca com argon_consultar_job(job_id), que espera ate 40 s por
+    consulta e pode ser repetida. Motivo: o corte de ~60 s da resposta e do cliente, nao do
+    servidor.
 
     Usar antes de fechar capitulo de metodologia, projecao de demanda, calibracao, dimensionamento
     operacional, avaliacao economico-financeira, desenho de pesquisa ou definicao de cenarios.
@@ -153,6 +372,8 @@ def argon_auditar_metodologia(material: str, nao_sigiloso: bool = False, foco: s
     material: formulacao, premissas, metodo e dados de entrada, em texto.
     nao_sigiloso: obrigatoriamente True, declarando que o material pode sair desta maquina.
     foco: opcional, aspecto a priorizar (por exemplo "elasticidade e valor do tempo").
+    background: deixar em branco para o padrao assincrono (job_id na hora). False forca o primeiro
+      plano, comportamento anterior a 03/12/2026, que perde a saida se passar do corte do cliente.
     """
     if nao_sigiloso is not True:
         return AVISO_SIGILO
@@ -165,13 +386,17 @@ def argon_auditar_metodologia(material: str, nao_sigiloso: bool = False, foco: s
                   "VEREDITO: COM RESSALVAS\n\n")
         return cabeca + r["texto"] + RODAPE_SEGUNDA_OPINIAO + _rodape_uso(r)
 
-    return _executar(alvo)
+    return _despachar("argon_auditar_metodologia", alvo, background)
 
 
 @mcp.tool()
-def argon_fiscalizar_codigo(codigo: str, nao_sigiloso: bool = False, contexto: str = "") -> str:
+def argon_fiscalizar_codigo(codigo: str, nao_sigiloso: bool = False, contexto: str = "",
+                            background: bool | None = None) -> str:
     """Submete CODIGO ao Argon para fiscalizacao. Para cada defeito ele deve dar o trecho, o
     defeito em uma frase, UM caso concreto de entrada que o faz errar e a correcao.
+
+    PADRAO ASSINCRONO (03/12/2026): devolve job_id na hora e o parecer sai por
+    argon_consultar_job(job_id). background=False volta ao primeiro plano.
 
     Prioridade do prompt: resultado numerico errado; unidade, fator de conversao e sistema de
     coordenadas; valor ausente tratado como zero; condicao de contorno e divisao por zero;
@@ -185,6 +410,7 @@ def argon_fiscalizar_codigo(codigo: str, nao_sigiloso: bool = False, contexto: s
     nao_sigiloso: obrigatoriamente True. Atencao: codigo costuma trazer caminho de projeto,
       nome de cliente e credencial em literal. Limpar antes de enviar.
     contexto: opcional, o que a rotina deve fazer, unidades e sistema de coordenadas esperados.
+    background: deixar em branco para o padrao assincrono; False forca o primeiro plano.
     """
     if nao_sigiloso is not True:
         return AVISO_SIGILO
@@ -197,14 +423,18 @@ def argon_fiscalizar_codigo(codigo: str, nao_sigiloso: bool = False, contexto: s
                   "VEREDITO: COM RESSALVAS\n\n")
         return cabeca + r["texto"] + RODAPE_SEGUNDA_OPINIAO + _rodape_uso(r)
 
-    return _executar(alvo)
+    return _despachar("argon_fiscalizar_codigo", alvo, background)
 
 
 @mcp.tool()
-def argon_prova_independente(enunciado: str, nao_sigiloso: bool = False) -> str:
+def argon_prova_independente(enunciado: str, nao_sigiloso: bool = False,
+                             background: bool | None = None) -> str:
     """Pede ao Argon uma rotina Python AUTOCONTIDA que recalcule, do zero e as cegas, a grandeza
     do enunciado. Devolve a rotina para ser EXECUTADA NA UBUNTU, onde a comparacao dos numeros
     produz o veredito.
+
+    PADRAO ASSINCRONO (03/12/2026): devolve job_id na hora e a rotina sai por
+    argon_consultar_job(job_id). background=False volta ao primeiro plano.
 
     Esta ferramenta NAO executa e NAO compara: codigo escrito por modelo de linguagem nao roda na
     estacao de trabalho. Enquanto nao executada, a rotina e insumo de conferencia, nao prova.
@@ -219,6 +449,7 @@ def argon_prova_independente(enunciado: str, nao_sigiloso: bool = False) -> str:
 
     enunciado: os dados de entrada, as unidades e a grandeza pedida, sem a sua resposta.
     nao_sigiloso: obrigatoriamente True.
+    background: deixar em branco para o padrao assincrono; False forca o primeiro plano.
     """
     if nao_sigiloso is not True:
         return AVISO_SIGILO
@@ -248,15 +479,19 @@ def argon_prova_independente(enunciado: str, nao_sigiloso: bool = False) -> str:
             "'# ' trazem as etapas e as unidades, para a conta poder ser conferida a mao."
             + _rodape_uso(r))
 
-    return _executar(alvo)
+    return _despachar("argon_prova_independente", alvo, background)
 
 
 @mcp.tool()
 def argon_auditar_estruturado(pacote: str, nao_sigiloso: bool = False, dominio: str = "",
-                              foco: str = "") -> str:
+                              foco: str = "", background: bool | None = None) -> str:
     """FERRAMENTA NOVA (29/11/2026). Submete um PACOTE ao Argon e recebe o parecer em JSON
     validado por esquema, com lista de verificacao do dominio. As tres ferramentas anteriores
     seguem identicas: esta entra ao lado delas, nao no lugar.
+
+    PADRAO ASSINCRONO (03/12/2026): devolve job_id na hora e o parecer sai por
+    argon_consultar_job(job_id). background=False volta ao primeiro plano. Esta e a ferramenta que
+    mais passa do corte, porque o parecer estruturado e mais longo.
 
     O QUE MUDA EM RELACAO A argon_auditar_metodologia
       o parecer vem com campos fixos: verificacoes_feitas, anomalias e status, nesta ordem, com
@@ -286,6 +521,7 @@ def argon_auditar_estruturado(pacote: str, nao_sigiloso: bool = False, dominio: 
       virgula. A lista 'geral' entra sempre. Dominio desconhecido nao e adivinhado: o parecer
       registra que ele nao foi reconhecido.
     foco: opcional, aspecto a priorizar.
+    background: deixar em branco para o padrao assincrono; False forca o primeiro plano.
     """
     if nao_sigiloso is not True:
         return AVISO_SIGILO
@@ -346,7 +582,68 @@ def argon_auditar_estruturado(pacote: str, nao_sigiloso: bool = False, dominio: 
         L.append("```")
         return "\n".join(L) + RODAPE_SEGUNDA_OPINIAO + _rodape_uso(r)
 
-    return _executar(alvo)
+    return _despachar("argon_auditar_estruturado", alvo, background)
+
+
+@mcp.tool()
+def argon_consultar_job(job_id: str, aguardar_s: int = 40) -> str:
+    """FERRAMENTA NOVA (03/12/2026). Busca o resultado de uma chamada do Argon disparada em segundo
+    plano, que e o padrao das quatro ferramentas de auditoria.
+
+    Espera ate aguardar_s por este resultado e devolve o parecer se ele estiver pronto, ou
+    "AINDA RODANDO, Xs decorridos" se nao. Nesse caso, CHAMAR DE NOVO: o teto de espera por consulta
+    e de 40 s de proposito, para a resposta caber no corte de ~60 s que o cliente aplica a chamada
+    de ferramenta. O trabalho nao e interrompido por consulta que volta sem resultado, e o numero de
+    consultas nao tem limite.
+
+    Job concluido fica no disco e pode ser consultado outra vez, pelo mesmo job_id, por 7 dias.
+    Nenhum arquivo de job contem credencial nem o material enviado: so estado, horarios, o parecer
+    pronto e o erro ja censurado. Erro da chamada a nuvem aparece aqui, censurado, e nao e
+    aprovacao de nada.
+
+    job_id: o identificador devolvido pela ferramenta de auditoria.
+    aguardar_s: segundos de espera nesta consulta, de 0 a 40 (valor maior e reduzido para 40).
+    """
+    jid = _id_limpo(job_id)
+    if not jid:
+        return "ERRO: job_id vazio ou invalido."
+    try:
+        espera = int(aguardar_s)
+    except (TypeError, ValueError):
+        espera = TETO_AGUARDO_S
+    espera = max(0, min(espera, TETO_AGUARDO_S))
+
+    dados = _ler_job(jid)
+    if dados is None:
+        return (f"JOB DESCONHECIDO: {jid}\nNao existe arquivo utilizavel em {_caminho_job(jid)}. "
+                f"Causas possiveis: job_id errado; job com mais de {VALIDADE_JOB_DIAS} dias, ja "
+                "apagado pela limpeza; ou Claude Desktop reiniciado antes de o job terminar, o que "
+                "mata a thread e deixa o arquivo parado em 'rodando'. A pasta de jobs desta maquina "
+                f"e {JOBS_DIR}.")
+
+    limite = time.monotonic() + espera
+    while dados.get("estado") == "rodando" and time.monotonic() < limite:
+        time.sleep(_INTERVALO_SONDA_S)
+        dados = _ler_job(jid) or dados
+
+    estado = dados.get("estado")
+    ferramenta = dados.get("ferramenta", "(nao declarada)")
+    if estado == "rodando":
+        n = _decorrido_s(dados)
+        decorrido = f"{n}s decorridos" if n >= 0 else "tempo decorrido indeterminado"
+        return (f"AINDA RODANDO, {decorrido} (job_id={jid}, ferramenta={ferramenta}, inicio "
+                f"{dados.get('inicio')}, teto {TETO_JOB_S // 60} min).\n"
+                f"Esperei {espera} s nesta consulta e o resultado nao ficou pronto. Isso nao e "
+                f"falha: chamar argon_consultar_job('{jid}') outra vez. Nada foi perdido.")
+    if estado == "concluido":
+        return (f"[JOB CONCLUIDO] job_id={jid} ferramenta={ferramenta} "
+                f"duracao={dados.get('segundos')}s\n\n" + (dados.get("resultado") or
+                "(resultado vazio: o job terminou sem texto, o que NAO e aprovacao)"))
+    if estado == "erro":
+        return (f"[JOB COM ERRO] job_id={jid} ferramenta={ferramenta} "
+                f"duracao={dados.get('segundos')}s\n\n" + (dados.get("erro") or "erro nao "
+                "declarado") + "\n\nErro nao e parecer: nao ha nada a registrar no entregavel.")
+    return f"ESTADO NAO RECONHECIDO no job {jid}: {estado!r}. Arquivo: {_caminho_job(jid)}"
 
 
 @mcp.tool()
@@ -366,6 +663,7 @@ def argon_diagnostico() -> str:
         f"GEMINI_API_KEY presente: {'sim' if os.environ.get('GEMINI_API_KEY') else 'NAO'}",
         f"ARGON_MODELO: {os.environ.get('ARGON_MODELO', '(nao definida)')}",
         f"truststore ativo: {'sim' if _TRUSTSTORE else 'nao (verificacao segue ativa pelo certifi)'}",
+        f"pasta de jobs: {JOBS_DIR} ({_quantos_jobs()})",
     ]
     nucleo, erro = _carregar_nucleo()
     if nucleo is None:
