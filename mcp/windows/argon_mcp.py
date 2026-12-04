@@ -58,6 +58,15 @@ substituir o dado por sintetico ou agregado e enviar apenas a formulacao e a rot
 
 A CHAVE NUNCA FICA NO CODIGO: vem do bloco "env" deste servidor, na variavel GEMINI_API_KEY.
 Nenhuma mensagem de erro daqui sai sem passar pela censura de argon_core.censurar().
+
+QUAL MODELO ESTE SERVIDOR USA (04/12/2026). Nao e mais a variavel ARGON_MODELO: o modelo, o teto
+de saida e o nivel de raciocinio vem do papel "auditor-argon" em config\\papeis.json, lido por
+argon_core a cada chamada. ARGON_MODELO virou RESERVA, usada so se aquele arquivo estiver
+ilegivel, e a divergencia entre as duas aparece como AVISO em argon_diagnostico e no rodape de
+cada parecer. O ganho e concreto: trocar de titular passou a ser um commit que o Syncthing
+propaga, sem fechar o Claude Desktop por completo e sem editar o claude_desktop_config.json, que
+nem se deduz (ele fica em %LOCALAPPDATA%\\Claude-Data\\claude_<sufixo aleatorio>\\). Mudanca no
+CODIGO deste arquivo continua exigindo reiniciar o aplicativo; mudanca no PAPEL, nao.
 """
 import datetime
 import importlib.util
@@ -345,9 +354,25 @@ def _quantos_jobs():
 
 
 def _rodape_uso(r):
-    return (f"\n\n[argon] modelo={r.get('modelo')} tokens_in={r.get('tokens_in')} "
+    """Rodape de telemetria. Desde 04/12/2026 ele diz tambem o NIVEL DE RACIOCINIO que saiu na
+    chamada e quantos tokens foram gastos pensando, porque o titular provisorio (gemini-4-carbon
+    com esforco low) so cabe no corte da ponte nessa configuracao: sem esses dois numeros no
+    rodape, um parecer feito com raciocinio padrao e indistinguivel de um feito com raciocinio
+    baixo. Os avisos vem depois, e o mais importante deles e a divergencia entre o papel e a
+    variavel ARGON_MODELO."""
+    base = (f"\n\n[argon] modelo={r.get('modelo')} tokens_in={r.get('tokens_in')} "
             f"tokens_out={r.get('tokens_out')} t={r.get('segundos')}s "
             f"contagem_entrada={r.get('tokens_entrada_conferidos')} ({r.get('origem_contagem')})")
+    if r.get("nivel_raciocinio_enviado"):
+        base += (f"\n[argon] raciocinio={r.get('nivel_raciocinio_enviado')} "
+                 f"(esforco {r.get('esforco') or 'nao declarado'}, origem: "
+                 f"{r.get('esforco_origem')}) tokens_pensados={r.get('tokens_raciocinio')}"
+                 f"\n[argon] teto de saida={r.get('max_tokens')} "
+                 f"(origem: {r.get('max_tokens_origem')}); "
+                 f"modelo (origem: {r.get('modelo_origem')})")
+    for aviso in (r.get("avisos") or []):
+        base += f"\n[argon] AVISO: {aviso}"
+    return base
 
 
 @mcp.tool()
@@ -649,8 +674,15 @@ def argon_consultar_job(job_id: str, aguardar_s: int = 40) -> str:
 @mcp.tool()
 def argon_diagnostico() -> str:
     """Estado da instalacao do Argon nesta maquina, SEM exibir credencial: presenca da chave e sua
-    impressao digital sha256, modelo configurado, versao do pacote google-genai, carregamento do
-    nucleo e repositorio de certificados em uso. Primeiro passo quando uma ferramenta falha.
+    impressao digital sha256, versao do pacote google-genai, carregamento do nucleo e repositorio
+    de certificados em uso. Primeiro passo quando uma ferramenta falha.
+
+    DIZ TAMBEM DE ONDE VEIO CADA VALOR DE OPERACAO (04/12/2026): o modelo, o teto de saida e o
+    nivel de raciocinio vem do papel 'auditor-argon' em config\\papeis.json, que o Syncthing
+    mantem igual nas duas maquinas, e nao mais da variavel ARGON_MODELO. A variavel continua
+    valendo como RESERVA, para o caso de o arquivo de papeis estar ilegivel, e a divergencia entre
+    as duas e AVISADA aqui em vez de resolvida em silencio. Consequencia pratica: trocar o titular
+    do auditor deixou de exigir fechar o Claude Desktop e editar configuracao do Windows.
 
     Tambem lista os modelos que a chave alcanca, que e de onde sai o identificador gravado em
     config/papeis.json: nao existe modelo padrao chumbado no codigo, porque os nomes giram e um
@@ -661,19 +693,40 @@ def argon_diagnostico() -> str:
         f"servidor: {os.path.abspath(__file__)}",
         f"ARGON_CORE: {os.environ.get('ARGON_CORE', '(nao definida)')}",
         f"GEMINI_API_KEY presente: {'sim' if os.environ.get('GEMINI_API_KEY') else 'NAO'}",
-        f"ARGON_MODELO: {os.environ.get('ARGON_MODELO', '(nao definida)')}",
         f"truststore ativo: {'sim' if _TRUSTSTORE else 'nao (verificacao segue ativa pelo certifi)'}",
         f"pasta de jobs: {JOBS_DIR} ({_quantos_jobs()})",
     ]
     nucleo, erro = _carregar_nucleo()
     if nucleo is None:
         linhas.append(f"nucleo: NAO CARREGADO. {erro}")
+        linhas.append(f"ARGON_MODELO: {os.environ.get('ARGON_MODELO', '(nao definida)')} "
+                      "(reserva; o valor em uso vem do papel e so o nucleo sabe ler)")
         return "\n".join(linhas)
     linhas.append("nucleo: carregado")
     try:
         d = nucleo.diagnostico()
         linhas.append(f"google-genai: {d.get('google_genai')}")
         linhas.append(f"impressao digital da chave: {d.get('chave_impressao_digital')}")
+        # DE ONDE VEIO CADA VALOR, e nao apenas qual e o valor. Ate 03/12/2026 esta ferramenta
+        # imprimia ARGON_MODELO e so; quem lia concluia que aquele era o modelo em uso, o que
+        # passou a ser falso quando a fonte virou o papel.
+        linhas.append("")
+        linhas.append(f"papel atendido: {d.get('papel')}")
+        linhas.append(f"arquivo de papeis: {d.get('arquivo_papeis')} "
+                      f"(legivel: {'sim' if d.get('papeis_legivel') else 'NAO'}"
+                      + (f"; {d.get('papeis_erro')}" if d.get("papeis_erro") else "") + ")")
+        linhas.append(f"modelo EM USO: {d.get('modelo')}   <- {d.get('modelo_origem')}")
+        linhas.append(f"teto de saida: {d.get('max_tokens')}   <- "
+                      f"{d.get('max_tokens_origem')}")
+        linhas.append(f"esforco: {d.get('esforco')}   <- {d.get('esforco_origem')}")
+        linhas.append(f"thinking_level que sai na chamada: "
+                      f"{d.get('nivel_raciocinio_enviado')}")
+        linhas.append(f"ARGON_MODELO: {d.get('variavel_ARGON_MODELO')}   (RESERVA: "
+                      f"{d.get('variavel_e_reserva')})")
+        for aviso in (d.get("avisos") or []):
+            linhas.append(f"AVISO: {aviso}")
+        if not d.get("avisos"):
+            linhas.append("sem divergencia entre o papel e a variavel.")
     except Exception as e:
         linhas.append(f"diagnostico do nucleo falhou: {nucleo.censurar(e)}")
     try:

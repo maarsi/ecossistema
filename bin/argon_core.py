@@ -42,6 +42,17 @@ REGRAS QUE ESTE ARQUIVO IMPLEMENTA, nao apenas documenta:
    comparacao dos dois numeros. Opiniao de outro modelo sobre um calculo e segunda
    opiniao; verificacao independente e recalcular por outro caminho.
 
+7. FONTE UNICA DOS VALORES DE OPERACAO (04/12/2026). Modelo, teto de saida e nivel de
+   raciocinio vem do PAPEL em config/papeis.json, que e a pasta sincronizada, e nao de
+   variavel de ambiente. Antes disto o modelo vinha de ARGON_MODELO, gravada no
+   claude_desktop_config.json do Windows: trocar de titular exigia fechar o Claude Desktop
+   por completo e editar um arquivo que nem se deduz (ele fica em
+   %LOCALAPPDATA%\\Claude-Data\\claude_<sufixo aleatorio>\\). Com o papel como fonte, a troca
+   e um commit que o Syncthing propaga. ARGON_MODELO continua valendo como RESERVA, usada
+   so quando o papeis.json esta ilegivel, e divergencia entre as duas e AVISADA por
+   diagnostico() em vez de resolvida em silencio: silencio aqui e o defeito de 22/10/2026
+   (editar configuracao com o aplicativo aberto nao tem efeito e nao da erro).
+
 Uso em linha de comando (diagnostico):
     argon_core.py --listar-modelos
     argon_core.py --diagnostico
@@ -67,6 +78,21 @@ CHARS_POR_TOKEN = 2.5            # mesma estimativa pessimista de bin/llm.py
 TOLERANCIA_RELATIVA = 1e-3       # 0,1%: veredito CONFERE da prova real
 LIMITE_SEGUNDOS_PROVA = 60
 CTX_PADRAO = 131072              # orcamento conservador quando o papel nao declara ctx_max
+
+# FONTE UNICA dos valores de operacao: o papel, no arquivo da pasta sincronizada. Na Ubuntu e
+# /home/mateus/ecossistema/config/papeis.json; no Windows, C:\Users\mateu\ecossistema\config\
+# papeis.json, irmao do bin/argon_core.py que a variavel ARGON_CORE aponta. Os dois caminhos saem
+# do mesmo RAIZ, calculado a partir deste arquivo, entao nao ha caminho de maquina chumbado aqui.
+ARQUIVO_PAPEIS = RAIZ / "config" / "papeis.json"
+PAPEL_PADRAO = "auditor-argon"   # papel que o servidor MCP do Windows atende
+MAX_TOKENS_RECUO = 4096          # teto de saida de 22/10/2026, usado so se o papel nao for lido
+
+# esforco do papel -> thinking_level do SDK do Google. O valor enviado e o MESMO literal medido na
+# bateria de 03/12/2026 (medir.py --thinking LOW), para o papel rodar na configuracao medida e nao
+# numa parecida. Esforco fora desta tabela e RECUSADO em vez de virar 'padrao' em silencio: papel
+# que pede raciocinio baixo e roda com raciocinio padrao nao cabe na ponte de 45 s, e esse e
+# justamente o defeito que a medicao achou.
+NIVEIS_RACIOCINIO = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH"}
 
 _CACHE_ENV: dict[str, str] = {}
 
@@ -141,15 +167,143 @@ def impressao_digital_chave() -> str:
     return hashlib.sha256(v.encode()).hexdigest()[:12] if v else "(sem chave)"
 
 
-def modelo(explicito: str = "") -> str:
-    m = (explicito or os.environ.get(VARIAVEL_MODELO, "").strip()
-         or _ler_env_arquivo(VARIAVEL_MODELO))
+# ------------------------------------------------- fonte unica dos valores de operacao (papel)
+
+def config_do_papel(papel: str = PAPEL_PADRAO) -> dict:
+    """Le o papel em config/papeis.json. LEITURA, nunca escrita.
+
+    SEM MEMORIZACAO, de proposito. O servidor MCP do Windows e um processo longo: se este arquivo
+    fosse lido uma vez e guardado, trocar o titular voltaria a exigir reiniciar o Claude Desktop,
+    que e exatamente o custo que a regra 7 existe para remover. Ler 17 KB de disco por chamada nao
+    se mede ao lado de uma chamada de nuvem de 26 s.
+
+    Devolve sempre o mesmo dicionario de campos, com 'erro' preenchido quando a leitura falha:
+    quem chama decide o que fazer, e nenhum valor vem chumbado daqui."""
+    d = {"papel": papel, "arquivo": str(ARQUIVO_PAPEIS), "erro": "",
+         "modelo": "", "max_tokens": 0, "esforco": "", "ctx_max": 0}
+    try:
+        with open(ARQUIVO_PAPEIS, encoding="utf-8") as f:
+            todos = json.load(f)
+    except Exception as e:
+        d["erro"] = f"{type(e).__name__}: {e}"
+        return d
+    cfg = todos.get(papel)
+    if not isinstance(cfg, dict):
+        d["erro"] = f"o papel '{papel}' nao existe em {ARQUIVO_PAPEIS}"
+        return d
+    if cfg.get("provedor") != "google":
+        d["erro"] = (f"o papel '{papel}' declara provedor {cfg.get('provedor')!r} e nao 'google'; "
+                     "este nucleo so atende papel do Google")
+        return d
+    try:
+        d["max_tokens"] = int(cfg.get("max_tokens") or 0)
+        d["ctx_max"] = int(cfg.get("ctx_max") or 0)
+    except (TypeError, ValueError) as e:
+        d["erro"] = f"max_tokens ou ctx_max do papel '{papel}' nao e numero: {e}"
+        return d
+    d["modelo"] = str(cfg.get("modelo") or "")
+    d["esforco"] = str(cfg.get("esforco") or "").strip().lower()
+    return d
+
+
+def _modelo_da_variavel() -> tuple[str, str]:
+    """Modelo pela RESERVA (ARGON_MODELO), com a origem. Devolve ('', '') se nao houver."""
+    v = os.environ.get(VARIAVEL_MODELO, "").strip()
+    if v:
+        return v, f"{VARIAVEL_MODELO} (ambiente)"
+    v = _ler_env_arquivo(VARIAVEL_MODELO)
+    if v:
+        return v, f"{VARIAVEL_MODELO} (.env)"
+    return "", ""
+
+
+def resolver(mod: str = "", max_tokens: int = 0, esforco=None,
+             papel: str = PAPEL_PADRAO) -> dict:
+    """Resolve os tres valores de operacao e DIZ DE ONDE cada um veio.
+
+    Precedencia, da maior para a menor:
+      1. argumento explicito de quem chama (bin/llm.py passa o valor do papel que ele mesmo leu,
+         e a linha de comando passa --modelo);
+      2. o papel em config/papeis.json, que e a fonte unica;
+      3. somente para o MODELO, a variavel ARGON_MODELO, como RESERVA de papeis.json ilegivel.
+    Teto de saida e esforco NAO tem reserva por variavel: eles nao existem em variavel nenhuma
+    hoje, e inventar uma seria criar um segundo lugar para a mesma verdade.
+
+    esforco=None significa 'resolver pelo papel'; esforco='' significa 'sem nivel de raciocinio,
+    por decisao de quem chama'. A distincao importa porque mandar o campo e nao mandar o campo sao
+    configuracoes diferentes do modelo, e o papel doc-longo-argon nao declara esforco.
+
+    Devolve tambem 'avisos': lista, hoje com a divergencia entre o papel e a variavel. Divergencia
+    nao e resolvida em silencio porque o silencio e o defeito: em 22/10/2026 editar a configuracao
+    com o aplicativo aberto nao teve efeito e nao deu erro, e a sessao inteira foi atribuida ao
+    modelo errado."""
+    p = config_do_papel(papel)
+    var, var_origem = _modelo_da_variavel()
+    r = {"papel": papel, "papel_erro": p["erro"], "arquivo_papeis": p["arquivo"],
+         "variavel": var, "variavel_origem": var_origem, "avisos": []}
+
+    if mod:
+        r["modelo"], r["modelo_origem"] = mod, "argumento de quem chama"
+    elif p["modelo"]:
+        r["modelo"], r["modelo_origem"] = p["modelo"], f"papel '{papel}' em config/papeis.json"
+    elif var:
+        r["modelo"], r["modelo_origem"] = var, f"RESERVA {var_origem}"
+        r["avisos"].append(
+            f"o modelo veio da RESERVA {var_origem} porque o papel nao pode ser lido: "
+            f"{p['erro'] or 'motivo nao declarado'}. A fonte unica e {p['arquivo']}.")
+    else:
+        r["modelo"], r["modelo_origem"] = "", "(nao definido)"
+
+    if p["modelo"] and var and var != p["modelo"]:
+        r["avisos"].append(
+            f"DIVERGENCIA: o papel '{papel}' pede {p['modelo']!r} e {var_origem} diz {var!r}. "
+            f"Vale o papel, que e a fonte unica, e a chamada sai em {p['modelo']!r}. A variavel "
+            "ficou para tras e convem corrigi-la para o diagnostico nao enganar quem vier depois "
+            "(no Windows ela esta no bloco 'env' do servidor argon-auditor, no "
+            "claude_desktop_config.json, e so muda com o Claude Desktop fechado).")
+
+    if max_tokens:
+        r["max_tokens"], r["max_tokens_origem"] = int(max_tokens), "argumento de quem chama"
+    elif p["max_tokens"]:
+        r["max_tokens"] = p["max_tokens"]
+        r["max_tokens_origem"] = f"papel '{papel}' em config/papeis.json"
+    else:
+        r["max_tokens"], r["max_tokens_origem"] = MAX_TOKENS_RECUO, "recuo deste arquivo"
+        r["avisos"].append(
+            f"teto de saida pelo recuo de {MAX_TOKENS_RECUO} tokens porque o papel nao declarou "
+            f"max_tokens: {p['erro'] or 'campo ausente'}. Com modelo de raciocinio este teto "
+            "devolve resposta vazia, e resposta vazia NAO e aprovacao.")
+
+    if esforco is None:
+        r["esforco"] = p["esforco"]
+        r["esforco_origem"] = (f"papel '{papel}' em config/papeis.json" if p["esforco"]
+                               else "papel nao declara esforco: raciocinio padrao do modelo")
+    else:
+        r["esforco"] = str(esforco).strip().lower()
+        r["esforco_origem"] = ("argumento de quem chama" if r["esforco"]
+                               else "quem chama pediu sem nivel de raciocinio")
+    if r["esforco"] and r["esforco"] not in NIVEIS_RACIOCINIO:
+        raise ArgonErro(
+            f"esforco {r['esforco']!r} nao e nivel de raciocinio conhecido. Validos: "
+            f"{', '.join(NIVEIS_RACIOCINIO)}. Valor desconhecido e RECUSADO em vez de virar "
+            "raciocinio padrao em silencio, porque o nivel muda latencia, custo e taxa de "
+            f"resposta vazia. Corrigir o campo 'esforco' do papel '{papel}' em {p['arquivo']}.")
+    r["nivel_raciocinio"] = NIVEIS_RACIOCINIO.get(r["esforco"], "")
+    return r
+
+
+def modelo(explicito: str = "", papel: str = PAPEL_PADRAO) -> str:
+    m = resolver(mod=explicito, papel=papel)["modelo"]
     if not m:
+        p = config_do_papel(papel)
         raise ArgonErro(
             "identificador do modelo do Argon nao definido. Nao existe padrao chumbado neste "
             "arquivo de proposito: os nomes de modelo do Gemini giram e um palpite viraria 404 "
-            f"silencioso semanas depois. Definir {VARIAVEL_MODELO} no ambiente ou no .env, ou "
-            "passar mod= explicito. Para ver o que a chave alcanca: argon_core.py --listar-modelos")
+            f"silencioso semanas depois. A fonte unica e o campo 'modelo' do papel '{papel}' em "
+            f"{p['arquivo']}" + (f" (leitura falhou: {p['erro']})" if p["erro"] else "")
+            + f". Reserva: a variavel {VARIAVEL_MODELO} no ambiente ou no .env. Tambem se pode "
+            "passar mod= explicito. Para ver o que a chave alcanca: "
+            "argon_core.py --listar-modelos")
     return m
 
 
@@ -275,7 +429,9 @@ def _motivo_vazio(r) -> str:
         motivos.append("finish_reason=MAX_TOKENS com texto vazio: o orcamento de saida acabou "
                        "antes de sair texto"
                        + (f" ({pensados} tokens foram gastos raciocinando)" if pensados else "")
-                       + ". AUMENTAR max_tokens; nao e falha do modelo nem da chave")
+                       + ". AUMENTAR o max_tokens do papel, ou BAIXAR o esforco para 'low'; nao e "
+                         "falha do modelo nem da chave. Os dois caminhos foram medidos em "
+                         "03/12/2026 e zeram o vazio, com efeitos opostos em latencia e custo")
     else:
         motivos += [f"finish_reason={x}" for x in razoes if x]
     return "; ".join(motivos) or "sem motivo declarado pela API"
@@ -302,10 +458,28 @@ SISTEMA = (
 )
 
 
-def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int = 4096,
+# Modelos que RECUSARAM thinking_level nesta sessao. Memoria por PROCESSO, nao em disco: a lista
+# de modelos que aceitam o campo e do provedor e muda sem avisar, entao gravar isso viraria cache
+# errado meses depois. O custo de redescobrir e uma chamada rejeitada por processo.
+_SEM_RACIOCINIO: set[str] = set()
+
+
+def _recusou_raciocinio(e) -> bool:
+    """O erro e do CAMPO de raciocinio, e nao do pedido? Exige as duas coisas: mencao ao campo e
+    marca de argumento invalido. Erro 429 ou 500 que por acaso cite 'thinking' nao entra, porque
+    repetir sem o campo esconderia uma falha que nao tem nada a ver com ele."""
+    s = str(e)
+    campo = re.search(r"(?i)thinking|thought", s) is not None
+    recusa = re.search(r"(?i)400|INVALID_ARGUMENT|unsupported|not supported|does not support|"
+                       r"unknown name|unrecognized|unexpected|invalid", s) is not None
+    return campo and recusa
+
+
+def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int = 0,
                 temperatura: float = 0.2, ctx_max: int = 0, semente=None,
                 nao_sigiloso: bool = False, imagens=None,
-                mime_resposta: str = "", esquema_resposta=None) -> dict:
+                mime_resposta: str = "", esquema_resposta=None,
+                esforco=None, papel: str = PAPEL_PADRAO) -> dict:
     """Entrada generica. Usada por bin/llm.py nos papeis de nuvem do Google.
     imagens: lista de {'bytes', 'mime'} preparada por bin/llm.py (tipo decidido pelos bytes
     iniciais, nao pela extensao). Sem imagem o caminho e identico ao anterior.
@@ -314,9 +488,19 @@ def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int =
     assinatura, com valor padrao que nao muda nada: sem eles a configuracao enviada a API e
     byte a byte a mesma de antes. Quem chama por posicao (bin/llm.py, bench) nao enxerga a
     diferenca. Com eles, a API passa a exigir do modelo uma resposta no formato declarado, o que
-    tira do nosso lado a tarefa de adivinhar JSON no meio de prosa."""
+    tira do nosso lado a tarefa de adivinhar JSON no meio de prosa.
+
+    esforco e papel (04/12/2026) entram tambem no FIM, pela mesma regra. max_tokens=0, que e o
+    novo padrao, significa 'o teto do papel': quem passa valor continua mandando o valor dele.
+    esforco=None significa 'o esforco do papel'; esforco='' manda a chamada SEM nivel de
+    raciocinio. O literal enviado e o medido em 03/12/2026, ThinkingConfig(thinking_level='LOW'),
+    e o campo so vai para modelo que o aceita: na primeira recusa a chamada e repetida sem ele e o
+    retorno DIZ que rodou com raciocinio padrao, porque rodar numa configuracao diferente da
+    pedida sem dizer e o mesmo que medir um modelo e usar outro."""
     _exigir_autorizacao(nao_sigiloso)
-    mod = modelo(mod)
+    v = resolver(mod=mod, max_tokens=max_tokens, esforco=esforco, papel=papel)
+    mod = v["modelo"] or modelo(mod, papel)   # vazio: modelo() levanta com a mensagem completa
+    max_tokens = v["max_tokens"]
     # Piso de saida: modelo de raciocinio consome o orcamento pensando antes de escrever, e com
     # max_tokens baixo devolve vazio com MAX_TOKENS, o que se confunde com modelo quebrado.
     if max_tokens < 512:
@@ -339,6 +523,20 @@ def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int =
         cfg["response_mime_type"] = mime_resposta
     if esquema_resposta is not None:
         cfg["response_schema"] = esquema_resposta
+    avisos = list(v["avisos"])
+    nivel = v["nivel_raciocinio"]
+    if nivel and mod in _SEM_RACIOCINIO:
+        avisos.append(f"o papel pede esforco {v['esforco']!r}, porem {mod} recusou thinking_level "
+                      "numa chamada anterior deste processo: a chamada sai SEM o campo, com o "
+                      "raciocinio padrao do modelo")
+        nivel = ""
+
+    def montar(nivel_atual):
+        c = dict(cfg)
+        if nivel_atual:
+            c["thinking_config"] = types.ThinkingConfig(thinking_level=nivel_atual)
+        return types.GenerateContentConfig(**c)
+
     t0 = time.time()
     # 503 UNAVAILABLE e sobrecarga momentanea do lado do provedor, nao defeito do pedido: tentar
     # de novo e correto. 429 NAO entra aqui: quando o limite da chave e zero, repetir so queima
@@ -346,14 +544,28 @@ def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int =
     # da ponte MCP.
     r = None
     ultimo = None
-    for tentativa in range(1, 4):
+    tentativa = 0
+    while tentativa < 3:
+        tentativa += 1
         try:
             r = _cliente().models.generate_content(
-                model=mod, contents=_montar_contents(prompt, imagens),
-                config=types.GenerateContentConfig(**cfg))
+                model=mod, contents=_montar_contents(prompt, imagens), config=montar(nivel))
             break
         except Exception as e:
             ultimo = e
+            # Recusa do CAMPO de raciocinio nao gasta tentativa: nao foi falha de rede nem do
+            # provedor, foi um campo que este modelo nao aceita. Repete uma vez sem ele; na
+            # segunda volta `nivel` ja esta vazio e este ramo nao pode se repetir.
+            if nivel and _recusou_raciocinio(e):
+                _SEM_RACIOCINIO.add(mod)
+                avisos.append(
+                    f"o modelo {mod} RECUSOU thinking_level={nivel} ({type(e).__name__}); a "
+                    "chamada foi repetida SEM o campo e o parecer saiu com o raciocinio padrao do "
+                    f"modelo, que NAO e a configuracao pedida pelo papel (esforco "
+                    f"{v['esforco']!r})")
+                nivel = ""
+                tentativa -= 1
+                continue
             transitorio = "503" in str(e) or "UNAVAILABLE" in str(e) or "deadline" in str(e).lower()
             if not transitorio or tentativa == 3:
                 raise ArgonErro(f"chamada ao Argon falhou: {type(e).__name__}: {e}"
@@ -370,10 +582,22 @@ def gerar_texto(prompt: str, sistema: str = "", mod: str = "", max_tokens: int =
     return {
         "texto": texto.strip(),
         "modelo": getattr(r, "model_version", None) or mod,
+        "modelo_origem": v["modelo_origem"],
         "tokens_in": getattr(u, "prompt_token_count", 0) or 0,
         "tokens_out": getattr(u, "candidates_token_count", 0) or 0,
+        # Tokens PENSADOS, que nao entram em candidates_token_count. Entram aqui porque sao a
+        # unica evidencia, do lado de quem chama, de que o nivel de raciocinio pedido valeu: na
+        # medicao de 03/12 o carbon gastou 3.032 tokens pensando contra 416 de resposta, e foi
+        # esse numero que explicou as respostas vazias.
+        "tokens_raciocinio": getattr(u, "thoughts_token_count", 0) or 0,
         "tokens_entrada_conferidos": tokens,
         "origem_contagem": origem,
+        "max_tokens": max_tokens,
+        "max_tokens_origem": v["max_tokens_origem"],
+        "esforco": v["esforco"],
+        "esforco_origem": v["esforco_origem"],
+        "nivel_raciocinio_enviado": nivel or "(nenhum: raciocinio padrao do modelo)",
+        "avisos": avisos,
         "segundos": round(time.time() - t0, 1),
     }
 
@@ -438,8 +662,9 @@ Observacao: o resultado obtido pelo solicitante NAO foi informado de proposito. 
 
 
 def auditar_metodologia(material: str, foco: str = "", nao_sigiloso: bool = False, mod: str = "",
-                        max_tokens: int = 4096, ctx_max: int = 0, temperatura: float = 0.2,
-                        estruturado: bool = False, dominio: str = "") -> dict:
+                        max_tokens: int = 0, ctx_max: int = 0, temperatura: float = 0.2,
+                        estruturado: bool = False, dominio: str = "", esforco=None,
+                        papel: str = PAPEL_PADRAO) -> dict:
     """Segunda opiniao sobre METODO. Nao e verificacao independente: e leitura critica por outro
     modelo, valiosa pelo que ela e, e rotulada como tal no retorno.
 
@@ -450,25 +675,30 @@ def auditar_metodologia(material: str, foco: str = "", nao_sigiloso: bool = Fals
     O padrao NAO sera trocado sem decisao de Mateus depois da medicao: suite auditoria2 em
     bench/bench.py, modo atual contra modo estruturado."""
     if estruturado:
+        # O teto nao e mais forcado para 8192 aqui: quem aplica o piso e auditar_estruturado,
+        # DEPOIS de resolver o teto do papel, para max_tokens=0 nao atropelar o valor do papel.
         return auditar_estruturado(material, dominio=dominio, foco=foco,
                                    nao_sigiloso=nao_sigiloso, mod=mod,
-                                   max_tokens=max(max_tokens, 8192), ctx_max=ctx_max,
-                                   temperatura=temperatura)
+                                   max_tokens=max_tokens, ctx_max=ctx_max,
+                                   temperatura=temperatura, papel=papel)
     texto_foco = f" Foco pedido: {foco}" if foco else ""
     r = gerar_texto(P_METODOLOGIA.format(material=material, foco=texto_foco), SISTEMA, mod,
-                    max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso)
+                    max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso,
+                    esforco=esforco, papel=papel)
     r["natureza"] = "segunda opiniao (nao e verificacao independente)"
     r["aprovado_sem_ressalva"] = r["texto"].upper().startswith("SEM RESSALVA")
     return r
 
 
 def fiscalizar_codigo(codigo: str, contexto: str = "", nao_sigiloso: bool = False, mod: str = "",
-                      max_tokens: int = 4096, ctx_max: int = 0, temperatura: float = 0.2) -> dict:
+                      max_tokens: int = 0, ctx_max: int = 0, temperatura: float = 0.2,
+                      esforco=None, papel: str = PAPEL_PADRAO) -> dict:
     """Segunda opiniao sobre CODIGO. O defeito so vale com caso concreto que o demonstre, e a
     conferencia desse caso continua sendo obrigacao de quem recebe o parecer."""
     r = gerar_texto(
         P_CODIGO.format(codigo=codigo, contexto=contexto or "(nao informado)", cerca="```"),
-        SISTEMA, mod, max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso)
+        SISTEMA, mod, max_tokens, temperatura, ctx_max, nao_sigiloso=nao_sigiloso,
+        esforco=esforco, papel=papel)
     r["natureza"] = "segunda opiniao (nao e verificacao independente)"
     r["aprovado_sem_ressalva"] = r["texto"].upper().startswith("SEM RESSALVA")
     return r
@@ -927,10 +1157,13 @@ def _norm_chave(k) -> str:
     return "".join(c for c in s if not unicodedata.combining(c)).replace("-", "_")
 
 
+PISO_SAIDA_ESTRUTURADO = 8192    # o parecer estruturado e mais longo que a prosa de 3 a 5 pontos
+
+
 def auditar_estruturado(pacote: str, dominio: str = "", foco: str = "",
-                        nao_sigiloso: bool = False, mod: str = "", max_tokens: int = 8192,
+                        nao_sigiloso: bool = False, mod: str = "", max_tokens: int = 0,
                         ctx_max: int = 0, temperatura: float = 0.2,
-                        esquema_na_api: bool = True) -> dict:
+                        esquema_na_api: bool = True, papel: str = PAPEL_PADRAO) -> dict:
     """MODO ESTRUTURADO. Parecer em JSON validado por esquema, com lista de verificacao do dominio
     e com a faixa vinda do PACOTE e nunca deste arquivo.
 
@@ -945,8 +1178,12 @@ def auditar_estruturado(pacote: str, dominio: str = "", foco: str = "",
       provedor sem saida estruturada, e serve para medir quanto a garantia da API esta ajudando.
 
     Retorno: parecer (objeto ou None), json_valido, erros_esquema, alertas, texto bruto e a
-    telemetria de gerar_texto. max_tokens sobe para 8192 porque o parecer estruturado e mais longo
-    que a prosa de 3 a 5 pontos: a lista de verificacoes_feitas e parte da resposta."""
+    telemetria de gerar_texto. max_tokens tem PISO de 8192 porque o parecer estruturado e mais
+    longo que a prosa de 3 a 5 pontos: a lista de verificacoes_feitas e parte da resposta. Com
+    max_tokens=0 (padrao desde 04/12/2026) o teto vem do papel e o piso so se aplica se o papel
+    declarar menos que isso."""
+    max_tokens = max(resolver(max_tokens=max_tokens, papel=papel)["max_tokens"],
+                     PISO_SAIDA_ESTRUTURADO)
     rotulo, itens = lista_dominio(dominio)
     prompt = P_ESTRUTURADO.format(
         pacote=pacote,
@@ -959,7 +1196,8 @@ def auditar_estruturado(pacote: str, dominio: str = "", foco: str = "",
     r = gerar_texto(prompt, SISTEMA, mod, max_tokens, temperatura, ctx_max,
                     nao_sigiloso=nao_sigiloso,
                     mime_resposta=("application/json" if esquema_na_api else ""),
-                    esquema_resposta=(ESQUEMA_PARECER if esquema_na_api else None))
+                    esquema_resposta=(ESQUEMA_PARECER if esquema_na_api else None),
+                    papel=papel)
     obj, erro_json = _extrair_json(r["texto"])
     if obj is None:
         r.update({"parecer": None, "json_valido": False, "erros_esquema": [erro_json],
@@ -1074,9 +1312,10 @@ def _numero_final(saida: str):
 
 
 def prova_independente(enunciado: str, meu_resultado=None, nao_sigiloso: bool = False,
-                       mod: str = "", max_tokens: int = 3072, ctx_max: int = 0,
+                       mod: str = "", max_tokens: int = 0, ctx_max: int = 0,
                        tolerancia: float = TOLERANCIA_RELATIVA, executar: bool = True,
-                       temperatura: float = 0.0) -> dict:
+                       temperatura: float = 0.0, esforco=None,
+                       papel: str = PAPEL_PADRAO) -> dict:
     """VERIFICACAO INDEPENDENTE de verdade: o Argon escreve uma rotina, a rotina e executada
     aqui e o veredito e a comparacao dos numeros. O numero do solicitante nao vai no prompt.
 
@@ -1085,11 +1324,17 @@ def prova_independente(enunciado: str, meu_resultado=None, nao_sigiloso: bool = 
     Ubuntu. Nessa forma o retorno NAO e prova, e o campo veredito diz isso.
 
     Vereditos: CONFERE, DIVERGE, CALCULADO (sem numero de referencia), NAO_CALCULAVEL,
-    SEM_CODIGO, SEM_RESULTADO, FALHA_EXECUCAO, NAO_EXECUTADO."""
+    SEM_CODIGO, SEM_RESULTADO, FALHA_EXECUCAO, NAO_EXECUTADO.
+
+    max_tokens=0 (padrao desde 04/12/2026) significa o teto do papel. Antes eram 3072 chumbados
+    aqui, e com modelo de raciocinio teto chumbado e o mesmo defeito dos 4096 do papel: o
+    orcamento acaba pensando, nao sai rotina nenhuma e o veredito vira SEM_CODIGO sem que a causa
+    apareca."""
     r = gerar_texto(P_PROVA.format(enunciado=enunciado), SISTEMA, mod, max_tokens, temperatura,
-                    ctx_max, semente=7, nao_sigiloso=nao_sigiloso)
-    meta = {k: r[k] for k in ("modelo", "tokens_in", "tokens_out", "segundos",
-                              "tokens_entrada_conferidos", "origem_contagem")}
+                    ctx_max, semente=7, nao_sigiloso=nao_sigiloso, esforco=esforco, papel=papel)
+    meta = {k: r[k] for k in ("modelo", "tokens_in", "tokens_out", "tokens_raciocinio", "segundos",
+                              "tokens_entrada_conferidos", "origem_contagem",
+                              "nivel_raciocinio_enviado", "avisos")}
     bruto = r["texto"]
 
     if bruto.upper().lstrip().startswith("NAO_CALCULAVEL"):
@@ -1135,17 +1380,45 @@ def prova_independente(enunciado: str, meu_resultado=None, nao_sigiloso: bool = 
 
 # ------------------------------------------------------------------------------- diagnostico
 
-def diagnostico() -> dict:
-    """Estado desta camada SEM exibir credencial. Serve de primeiro passo quando algo falha."""
+def diagnostico(papel: str = PAPEL_PADRAO) -> dict:
+    """Estado desta camada SEM exibir credencial. Serve de primeiro passo quando algo falha.
+
+    DIZ DE ONDE VEIO CADA VALOR, e nao apenas qual e o valor. Essa distincao e o ponto: ate
+    03/12/2026 o diagnostico imprimia ARGON_MODELO, e quem lia concluia que aquele era o modelo em
+    uso. Passando o papel a ser a fonte, imprimir so a variavel passaria a INFORMAR ERRADO
+    exatamente quando as duas divergem, que e o unico momento em que o diagnostico importa."""
+    p = config_do_papel(papel)
+    try:
+        v = resolver(papel=papel)
+        esforco_erro = ""
+    except ArgonErro as e:                       # esforco invalido no papel: e isso que se diz
+        v, esforco_erro = {}, str(e)
     d = {
         "interpretador": sys.executable,
         "arquivo": str(Path(__file__).resolve()),
         "chave_presente": bool(chave(obrigatoria=False)),
         "chave_impressao_digital": impressao_digital_chave(),
-        "modelo_configurado": os.environ.get(VARIAVEL_MODELO, "") or _ler_env_arquivo(VARIAVEL_MODELO)
-                              or "(nao definido)",
+        "papel": papel,
+        "arquivo_papeis": p["arquivo"],
+        "papeis_legivel": not p["erro"],
+        "papeis_erro": p["erro"],
+        "modelo": v.get("modelo") or "(nao definido)",
+        "modelo_origem": v.get("modelo_origem", "(nao resolvido)"),
+        "max_tokens": v.get("max_tokens"),
+        "max_tokens_origem": v.get("max_tokens_origem", "(nao resolvido)"),
+        "esforco": v.get("esforco") or "(nenhum)",
+        "esforco_origem": v.get("esforco_origem", "(nao resolvido)"),
+        "nivel_raciocinio_enviado": v.get("nivel_raciocinio") or "(nenhum: padrao do modelo)",
+        f"variavel_{VARIAVEL_MODELO}": (os.environ.get(VARIAVEL_MODELO, "")
+                                        or _ler_env_arquivo(VARIAVEL_MODELO) or "(nao definida)"),
+        "variavel_e_reserva": (f"{VARIAVEL_MODELO} so vale quando {p['arquivo']} esta ilegivel"),
+        "avisos": list(v.get("avisos", [])) + ([esforco_erro] if esforco_erro else []),
+        "modelos_que_recusaram_raciocinio": sorted(_SEM_RACIOCINIO),
         "unshare_disponivel": bool(shutil.which("unshare")),
     }
+    # Compatibilidade: o campo antigo continua existindo com o mesmo significado de antes (o valor
+    # da variavel), para nao quebrar quem o le. O valor EM USO e 'modelo'.
+    d["modelo_configurado"] = d[f"variavel_{VARIAVEL_MODELO}"]
     try:
         from google import genai
         import importlib.metadata as md
@@ -1155,27 +1428,12 @@ def diagnostico() -> dict:
     return d
 
 
-def _modelo_do_papel(papel: str = "auditor-argon") -> str:
-    """Modelo declarado para o papel em config/papeis.json. LEITURA, nunca escrita.
-
-    Existe porque ARGON_MODELO nao esta no ambiente da Ubuntu: no Windows ela vem do bloco 'env' do
-    claude_desktop_config.json, e na Ubuntu quem resolve o modelo e bin/llm.py, lendo o papel. Sem
-    isto, a linha de comando do modo estruturado exigiria --modelo em toda chamada, e o operador
-    acabaria digitando de cabeca o nome de um modelo cujo identificador gira.
-
-    Isto NAO e padrao chumbado: nao ha nome de modelo neste arquivo. E consulta ao registro que ja
-    e a fonte da verdade sobre qual modelo o auditor usa, o mesmo que o bench e o llm.py consultam.
-    Falhando a leitura, devolve vazio e a mensagem de modelo() volta a valer, com o caminho do
-    arquivo citado."""
-    try:
-        with open(RAIZ / "config" / "papeis.json", encoding="utf-8") as f:
-            d = json.load(f)
-        cfg = d.get(papel) or {}
-        if cfg.get("provedor") == "google":
-            return str(cfg.get("modelo", "") or "")
-    except Exception:
-        pass
-    return ""
+def _modelo_do_papel(papel: str = PAPEL_PADRAO) -> str:
+    """Modelo declarado para o papel em config/papeis.json. Mantido por compatibilidade: desde
+    04/12/2026 a leitura do papel e feita por config_do_papel() e a resolucao com precedencia e
+    origem por resolver(), que e o que gerar_texto usa. Falhando a leitura, devolve vazio e a
+    mensagem de modelo() volta a valer, com o caminho do arquivo citado."""
+    return config_do_papel(papel)["modelo"]
 
 
 def main() -> int:

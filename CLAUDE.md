@@ -20,7 +20,7 @@ Em conflito entre o diario e esta pagina, vale esta pagina. Numero que nao esta 
 | Claude Code (Ubuntu) | tarefa longa: bateria, indexacao, lote | em uso |
 | modelos locais (bin/llm.py --papel) | dado sigiloso, extracao, classificacao, visao local | qwen3:30b-a3b 8/8 em raciocinio |
 | DeepSeek (redacao-nuvem, raciocinio-nuvem) | redacao e conta, so material publico | titular, 8/8 nas duas suites |
-| Gemini Argon (argon-auditor) | auditoria independente de metodo e codigo | titular, deteccao 6/6, falso positivo 1/6 |
+| Gemini (argon-auditor) | auditoria independente de metodo e codigo | gemini-4-carbon com raciocinio baixo, titular PROVISORIO de 04/12; sem credito na conta |
 | Kimi (kimi-assistant, Kimi Code, Kimi Desktop) | documento longo, imagem; agente com shell so na cerca | NAO medido; propoe, nao edita |
 | Perplexity | busca com fonte; acionar quando faltar dado | em uso |
 | NVIDIA gratuita | ultima reserva da redacao | estrangulada (40 rpm por modelo) |
@@ -85,6 +85,13 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   semaforico da Transalvador a pedir; direction_id ausente no GTFS da RMS, o que impede cobertura por sentido, e
   entra na mesma carta a SEMOB que ja pede o OT TRANS; decisao de Mateus sobre PUBLICAR a tabela de concordancia
   com a HERE, por causa da ambiguidade entre as alineas 6.4 g) e 6.4 j) dos termos dela.
+- Auditor (04/12): carbon low APLICADO como titular PROVISORIO e NAO validado em chamada real
+  (402, credito pre-pago do AI Studio esgotado desde 20h50 de 03/12). Recarregar o credito; ler os
+  pareceres de falso positivo por ler_pareceres.py (cerca de 20 chamadas) antes de promover titular
+  definitivo, porque 20/54 contra 3/54 do argon nao e interpretavel sem a leitura; o gemini-3.8-flash
+  segue desafiante, com preco nao declarado. No Windows, REINICIAR o Claude Desktop para o
+  argon_diagnostico novo e o rodape com nivel de raciocinio aparecerem. A variavel ARGON_MODELO
+  pode FICAR em gemini-4-argon: o papel vence e a divergencia sai como aviso, nao como erro.
 - Auditor estruturado (29/11): decidir se o modo estruturado entra como padrao em algum caminho. Hoje
   estruturado=False e o padrao e nada foi promovido. Pendente tambem: reiniciar o Claude Desktop no Windows para a
   ferramenta argon_auditar_estruturado aparecer; conferir GEH e gap em fonte primaria ou pelo Perplexity para
@@ -5564,3 +5571,72 @@ Relatorio em "D:\95 - TEMP\leve_windows_20261203_RELATORIO.md". Diario, bateria,
 provas em /mnt/nvme_lexar/leve_windows_20261203/logs/.
 NAO TOCADO de proposito: variavel de ambiente do Windows, Norton, as pastas migracao_argon_20261203
 e argon_assincrono_20261203, e o servidor argon.
+
+================================================================================
+04/12/2026 - CARBON COM RACIOCINIO BAIXO APLICADO, E O PAPEL VIROU A FONTE UNICA
+================================================================================
+
+Decisao de Mateus (pop-up, 03/12 23h58), aplicada: o papel auditor-argon passa a gemini-4-carbon
+com `esforco: low` e `max_tokens: 8192`, titular PROVISORIO ate a leitura dos pareceres de falso
+positivo (20/54 na medicao de 03/12). Junto, as demais trocas do diff daquela medicao:
+doc-longo-argon para carbon, a primeira reserva de redacao-nuvem para carbon, e o texto de uso e de
+teste de visao-nuvem. Base: secoes 8 e 9 de D:\95 - TEMP\migracao_argon_20261203_RELATORIO.md.
+Relatorio desta aplicacao em D:\95 - TEMP\aplicar_carbon_20261204_RELATORIO.md.
+
+## A MUDANCA QUE IMPORTA MAIS QUE A TROCA DE NOME: de onde vem o modelo
+
+ANTES: o modelo vinha da variavel ARGON_MODELO, gravada no `claude_desktop_config.json` do Windows.
+Trocar de titular exigia fechar o Claude Desktop por completo, inclusive a bandeja, e editar um
+arquivo que nem se deduz, porque ele fica em %LOCALAPPDATA%\Claude-Data\claude_<sufixo aleatorio>\.
+AGORA: modelo, teto de saida e esforco vem do PAPEL em config/papeis.json, que o Syncthing propaga,
+e ARGON_MODELO ficou como RESERVA, usada so se aquele arquivo estiver ilegivel. Trocar de titular
+virou um commit. Mudanca no CODIGO do servidor continua exigindo reiniciar o aplicativo; mudanca no
+PAPEL, nao.
+
+DIVERGENCIA E AVISADA, NAO RESOLVIDA EM SILENCIO: a variavel do Windows continua em
+`gemini-4-argon` e nao precisa ser corrigida para o auditor funcionar, porque o papel vence. O que
+nao se podia deixar acontecer era o diagnostico seguir imprimindo a variavel como se ela fosse o
+modelo em uso: `argon_diagnostico` agora diz DE ONDE veio cada valor e levanta AVISO na
+divergencia, e o rodape de cada parecer traz o nivel de raciocinio que saiu e os tokens pensados.
+Sem esses dois numeros no rodape, parecer feito com raciocinio padrao e indistinguivel do medido.
+
+## thinking_level finalmente sai do codigo de producao
+
+Fecha a pendencia 1 da secao 10 da medicao: `argon_core.gerar_texto` nao montava `thinking_config`,
+e na bateria o nivel foi injetado por fora, pelo espiao do cliente. Agora `esforco` do papel vira
+`ThinkingConfig(thinking_level='LOW')`, o MESMO literal medido. Esforco fora de {low, medium, high}
+e RECUSADO antes de a chamada sair, em vez de virar raciocinio padrao em silencio: papel que pede
+raciocinio baixo e roda com padrao nao cabe na ponte de 45 s, que e justamente o defeito achado.
+Modelo que RECUSAR o campo tem a chamada repetida sem ele UMA vez, e o retorno diz que saiu com
+raciocinio padrao; a repeticao nao gasta tentativa de rede, porque nao foi falha de rede.
+
+## VERIFICADO SEM NUVEM, e por que isso nao e segunda escolha
+
+14 testes com dublê do SDK (nenhum pedido sai da maquina), em
+/mnt/nvme_lexar/aplicar_carbon_20261204/: testes_stub.py (10) e testes_mcp_stub.py (4). Eles medem
+o pedido REAL que sairia, montado pelo codigo de producao. Cobrem valor vindo do papel, reserva
+pela variavel, aviso de divergencia, thinking_level presente para quem aceita e ausente para quem
+recusa, papel sem esforco, esforco invalido, piso do modo estruturado, o gateway bin/llm.py e o
+servidor MCP nos dois caminhos, sincrono e ASSINCRONO. Uma chamada real nao provaria nenhuma dessas
+coisas: todas sao decididas antes de o pedido sair da maquina.
+
+PROVA DE VIDA EM CHAMADA REAL: NAO OBTIDA. `402 RESOURCE_EXHAUSTED`, credito pre-pago da conta
+ainda esgotado desde 20h50 de 03/12. Estado honesto: APLICADO E NAO VALIDADO EM CHAMADA REAL. O
+pedido chegou ao provedor montado com o carbon e com o nivel de raciocinio, e foi recusado por
+cobranca, nao pelo campo novo.
+
+## Achados sobre o servidor MCP, descritos e NAO corrigidos
+
+1. `argon_mcp._carregar_nucleo()` reimporta bin/argon_core.py a CADA chamada de ferramenta
+   (module_from_spec + exec_module). Isso contraria a regra que o proprio argon_core documenta,
+   "NAO voltar a criar um Client por chamada", que nasceu da rodada de 22/10/2026. SONDADO NA
+   UBUNTU com chave invalida, tres rodadas com coleta forcada entre elas: o transporte continuou
+   vivo (HTTP 400 do servidor nas tres, nunca "client has been closed") no google-genai 2.32.0,
+   entao hoje nao morde. Efeito que sobra: um Client novo por chamada e a lista de modelos que
+   recusaram thinking_level, que e por processo, zerada a cada chamada.
+2. Pelo mesmo reimporte, nada do nucleo e memorizado entre chamadas, e e por isso que o papel pode
+   ser trocado sem reiniciar o aplicativo: a leitura de config/papeis.json acontece a cada parecer,
+   de proposito, e nao e memorizada nem no nucleo.
+
+NAO TOCADO de proposito: o papel leve-windows (preservado byte a byte e conferido), bench/, a
+variavel de ambiente do Windows, Norton e Tailscale.

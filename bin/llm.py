@@ -360,7 +360,7 @@ def chamar_papel_nuvem(cfg, prompt, max_tokens, temperatura, imgs=None):
         try:
             if c.get("provedor") == "google":
                 r = chamar_google(c["modelo"], prompt, max_tokens, temperatura, c.get("ctx_max", 0),
-                                  c.get("persona", ""), imgs)
+                                  c.get("persona", ""), imgs, c.get("esforco", ""))
             else:
                 r = chamar_nuvem(c["modelo"], prompt, max_tokens, temperatura, c.get("provedor", "nvidia"),
                                  c.get("esforco", ""), imgs, c.get("timeout_s", 300))
@@ -379,11 +379,17 @@ def chamar_papel_nuvem(cfg, prompt, max_tokens, temperatura, imgs=None):
     sys.exit("ERRO nuvem: titular e reservas falharam: " + " | ".join(motivos))
 
 
-def chamar_google(modelo_, prompt, max_tokens, temperatura, ctx_max=0, persona="", imagens=None):
+def chamar_google(modelo_, prompt, max_tokens, temperatura, ctx_max=0, persona="", imagens=None,
+                  esforco=""):
     """Papel de nuvem do Google (Argon/Gemini). Delega a bin/argon_core.py, que e a FONTE UNICA
     das regras de censura de credencial, de recusa em vez de truncar e de autorizacao de saida
     de dado. A autorizacao de saida aqui ja foi dada pela flag --nuvem, conferida em main().
-    persona='auditor' aplica o prompt de sistema do auditor; vazio deixa o modelo generico."""
+    persona='auditor' aplica o prompt de sistema do auditor; vazio deixa o modelo generico.
+
+    esforco (04/12/2026) e o nivel de raciocinio declarado no papel, repassado EXPLICITO: nos
+    papeis do Google ele vira ThinkingConfig(thinking_level=...) dentro de argon_core. Papel sem
+    esforco manda string vazia, que significa 'sem o campo', e nao 'resolver pelo papel': quem
+    resolve aqui e este gateway, que acabou de ler o mesmo papeis.json."""
     sys.path.insert(0, str(RAIZ / "bin"))
     try:
         import argon_core
@@ -393,9 +399,15 @@ def chamar_google(modelo_, prompt, max_tokens, temperatura, ctx_max=0, persona="
         r = argon_core.gerar_texto(
             prompt, sistema=(argon_core.SISTEMA if persona == "auditor" else ""),
             mod=modelo_, max_tokens=max_tokens, temperatura=temperatura,
-            ctx_max=ctx_max, nao_sigiloso=True, imagens=imagens)
+            ctx_max=ctx_max, nao_sigiloso=True, imagens=imagens, esforco=esforco)
     except argon_core.ArgonErro as e:
         sys.exit(f"ERRO nuvem Google: {e}")
+    if r.get("nivel_raciocinio_enviado", "").startswith(("L", "M", "H")):
+        print(f"[llm] raciocinio: thinking_level={r['nivel_raciocinio_enviado']} "
+              f"({r['tokens_raciocinio']} tokens pensados, {r['tokens_out']} de resposta)",
+              file=sys.stderr)
+    for aviso in r.get("avisos", []):
+        print(f"[llm] AVISO: {aviso}", file=sys.stderr)
     return r["texto"], r["tokens_in"], r["tokens_out"]
 
 
@@ -413,7 +425,8 @@ def prova_real(cfg, enunciado, referencia, max_tokens):
     try:
         return argon_core.prova_independente(
             enunciado, meu_resultado=referencia, nao_sigiloso=True, mod=cfg["modelo"],
-            max_tokens=max_tokens, ctx_max=cfg.get("ctx_max", 0), executar=True)
+            max_tokens=max_tokens, ctx_max=cfg.get("ctx_max", 0), executar=True,
+            esforco=cfg.get("esforco", ""))
     except argon_core.ArgonErro as e:
         return {"veredito": "ERRO", "motivo": str(e)}
 
