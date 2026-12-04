@@ -174,8 +174,8 @@ def config_do_papel(papel: str = PAPEL_PADRAO) -> dict:
 
     SEM MEMORIZACAO, de proposito. O servidor MCP do Windows e um processo longo: se este arquivo
     fosse lido uma vez e guardado, trocar o titular voltaria a exigir reiniciar o Claude Desktop,
-    que e exatamente o custo que a regra 7 existe para remover. Ler 17 KB de disco por chamada nao
-    se mede ao lado de uma chamada de nuvem de 26 s.
+    que e exatamente o custo que a regra 7 existe para remover. Ler as poucas dezenas de KB deste
+    arquivo por chamada nao se mede ao lado de uma chamada de nuvem de 26 s.
 
     Devolve sempre o mesmo dicionario de campos, com 'erro' preenchido quando a leitura falha:
     quem chama decide o que fazer, e nenhum valor vem chumbado daqui."""
