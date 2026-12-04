@@ -5496,3 +5496,71 @@ pathspec continua garantindo que arquivo de OUTRO agente que esteja no indice na
 commit, que era metade do problema de 29/11. Quem comita arquivo novo em repositorio compartilhado
 sabe que essa metade do risco continua aberta, e o jeito de fecha-la de vez seria um repositorio
 por agente, que nao e o arranjo de hoje.
+
+================================================================================
+03/12/2026 - PAPEL EM OUTRA MAQUINA: leve-windows NA GTX 1650, E O QUE ELE CUSTA
+================================================================================
+
+Problema: a unica GPU com modelos e papeis e a da Ubuntu, e quando ela esta num lote longo (hoje,
+video de contagem) a tarefa PEQUENA entra na fila atras do lote. A GTX 1650 de 4 GB do Windows
+estava parada, com Ollama 0.40.19 atendendo o tailnet em http://100.119.22.38:11434.
+
+O QUE PASSOU A EXISTIR NO CODIGO
+  bin/llm.py ..... papel pode declarar "host". Sem o campo, nada muda (mesmo endereco, mesmo
+                   timeout). Com o campo, o alcance e conferido por GET /api/tags com timeout de
+                   CONEXAO de 5 s e RECUSA nomeando as tres causas indistinguiveis daqui (Windows
+                   desligado, Ollama fechado, Tailscale fora). Host que responde SEM o modelo do
+                   papel tambem recusa, listando o que existe la. NUNCA cai em outro modelo:
+                   resposta de outro modelo com o rotulo deste e pior que resposta nenhuma.
+                   host e o ULTIMO parametro de chamar_local, com padrao None, para as chamadas
+                   POSICIONAIS de catalogar_acervo.py, indice.py e classificar_sem_texto.py.
+  bench/bench.py . rotulos "papel:<nome>" e "papel:<nome>:<modelo>"; identidade_modelo() consulta
+                   /api/tags NO HOST e grava digest@host (digest de 12 caracteres nao diz em que
+                   computador o peso estava); gerar() aceita esquema= (format) e expoe load_duration
+                   e eval_duration em ULTIMA, sem mudar o retorno; suite nova "leve", 11 itens de
+                   tarefa pequena com gabarito conferivel por codigo e material sintetico.
+  PROVA DE COMPATIBILIDADE: 16 verificacoes com chamada real, todas aprovadas, inclusive doc e
+  raciocinio-local respondendo na Ubuntu e o posicional de 5 argumentos.
+
+NUMEROS (suite leve, 11 itens, temperatura 0, ctx 4096, bracos SEQUENCIAIS, 3 passadas)
+  candidato qwen3:4b-instruct-2507-q4_K_M no Windows (0edcdef34593@100.119.22.38:11434)
+        9/11 nas TRES passadas, item por item igual | mediana 2,9 s | p90 5,8 s | 20,7 tokens/s
+        carga do modelo medida em separado: 4,2 a 6,5 s
+  controle qwen3:14b na Ubuntu (bdbd181c33f2), com a GPU dele em 100% por um lote de video
+        11/11 nas TRES | mediana 1,5 s | p90 3,9 s | 24,4 tokens/s
+  mesmo candidato, outras suites: raciocinio 4/8 nas tres (errando frota, BPR, Little e valor do
+        tempo, que sao as nossas contas) e doc 4/4 nas tres a 72 s por pergunta. O 4/4 em doc NAO e
+        artefato de truncamento: prompt_eval_count 11.159 no Windows e 11.167 na Ubuntu para os
+        50.501 caracteres do artigo, ou seja, cabe nos 16.384 pedidos pela suite.
+
+DECISAO: CANDIDATO, nao titular. O critério pre-registrado era ficar a no maximo 1 item do qwen3:14b
+na suite leve E p90 abaixo de 15 s: o p90 passou com folga de tres vezes e o acerto ficou 2 itens
+atras. Os dois itens perdidos sao deterministicos: clas_tarifa, em que respondeu TARFA (categoria
+certa, GRAFIA errada), e traducao_tecnica, em que "average commercial speed" virou "velocidade media
+dos veiculos comerciais", trocando o sentido para veiculo de carga.
+REGRA DE USO MEDIDA, no campo uso do papel: classificacao em enum com este modelo SEMPRE com format.
+O mesmo enum com format saiu 3/3, incluindo o TARIFA que em texto livre saia TARFA (uma passada).
+
+CONFERIDOR CORRIGIDO CONTRA MIM MESMO: o item de traducao reprovava "velocidade MEDIA comercial",
+que e correto, e por isso reprovou o titular qwen3:14b. Tres modelos independentes concordaram
+entre si e discordaram do meu conferidor; nesse caso o suspeito e o registro, como no
+d_capacidade_transposta da suite auditoria em 22/10. Corrigido, com autoteste nas duas direcoes, e a
+suite leve foi REPETIDA nos tres bracos, porque numero de instrumento diferente nao se compara.
+
+qwen3:4b (o que SEMPRE raciocina) REMOVIDO do Windows por DELETE /api/delete, HTTP 200: fez 8/11 em
+uma passada contra 9/11 do instruct, com mediana 35,1 s e carga de 64,3 s, e nao devolveu resumo nem
+reescrita porque gastou os 2.048 tokens de saida pensando em ingles. Digest anotado (359d7dd4bcda)
+para o caso de re-baixar. O instruct nao foi tocado e foi conferido respondendo depois.
+
+SEGURANCA, DESCRITA E NAO CORRIGIDA: a API do Ollama do Windows nao tem autenticacao. Sem nenhuma
+credencial, de qualquer maquina do tailnet (hoje 4: mateus-ryzen, duebendorf-1, fedora, geneve), da
+200 em /api/tags, gera em /api/generate e APAGA em /api/delete, como esta rodada demonstrou sem
+querer ao executar o item 7. A porta nao responde na interface LAN (192.168.0.140), so no IP do
+Tailscale, que e hoje a unica barreira. Risco e de disponibilidade e de integridade do inventario,
+nao de dado de cliente. PROPOSTA recomendada: ACL do Tailscale liberando a porta 11434 de
+duebendorf-1 apenas para mateus-ryzen, sem tocar em Norton, variavel de ambiente nem no Ollama.
+
+Relatorio em "D:\95 - TEMP\leve_windows_20261203_RELATORIO.md". Diario, bateria, complementos e
+provas em /mnt/nvme_lexar/leve_windows_20261203/logs/.
+NAO TOCADO de proposito: variavel de ambiente do Windows, Norton, as pastas migracao_argon_20261203
+e argon_assincrono_20261203, e o servidor argon.

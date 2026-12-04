@@ -13,6 +13,8 @@ Garantias:
      (aborta, divide com --partes, ou alerta se o Ollama indicar truncamento).
   2. Papel de nuvem exige a flag --nuvem: o conteudo sai da workstation.
   3. Com --saida, a resposta vai para arquivo e o terminal mostra so estatisticas.
+  4. Papel pode declarar "host" (outro Ollama do tailnet). Host que nao responde em 5 s de conexao
+     RECUSA com mensagem nomeando as causas; nunca cai em silencio para outro host ou modelo.
 """
 import argparse, json, os, re, sys, time
 from pathlib import Path
@@ -44,6 +46,11 @@ PROVEDORES_OPENAI = {
                  "esforcos": ("low", "high", "max")},
 }
 DEGRAUS_CTX = [4096, 8192, 16384, 32768, 65536, 131072]
+# Papel pode declarar "host": outro servidor Ollama, de outra maquina do tailnet. Timeout de
+# CONEXAO curto de proposito: maquina desligada ou servico fechado tem de RECUSAR em segundos, e
+# nao ficar pendurado no timeout de geracao, que e de 30 min. O timeout de LEITURA continua longo,
+# porque modelo pequeno em placa pequena pode levar dezenas de segundos para responder.
+TIMEOUT_CONEXAO_S = 5
 # Estimativa PESSIMISTA de tokens (limite superior plausivel para portugues com numeros e acentos).
 # Motivo: quando o prompt excede num_ctx, o Ollama descarta ~metade do contexto e guarda o FINAL,
 # e o prompt_eval_count devolvido nao permite detectar isso de forma confiavel. Logo, prevenir.
@@ -189,8 +196,41 @@ def preparar_imagens(caminhos=None):
     return saida
 
 
+def host_do_papel(cfg):
+    """Host Ollama do papel. Sem o campo "host", e o OLLAMA de sempre: papel antigo nao muda de
+    endereco por causa desta funcao."""
+    h = (cfg.get("host") or "").strip().rstrip("/")
+    return h or OLLAMA
+
+
+def exigir_alcance(host, papel, modelo=""):
+    """Papel com host DECLARADO: confere alcance antes de gerar e RECUSA se nao alcancar.
+
+    Por que recusar em vez de tentar outro lugar: um papel que cai em silencio para o modelo da
+    Ubuntu devolveria resposta de OUTRO modelo com o rotulo deste, e numero rotulado errado e pior
+    que numero ausente. A mensagem nomeia as tres causas plausiveis porque, da Ubuntu, as tres
+    aparecem como a mesma coisa: sem resposta no IP do Tailscale.
+    Devolve a lista de modelos do host, que serve tambem para dizer se o modelo pedido esta la."""
+    try:
+        r = requests.get(f"{host}/api/tags", timeout=(TIMEOUT_CONEXAO_S, 20))
+        r.raise_for_status()
+        tags = r.json().get("models", [])
+    except requests.exceptions.RequestException as e:
+        sys.exit(f"ERRO: papel {papel} indisponivel: Windows desligado, Ollama fechado ou "
+                 f"Tailscale fora. Host {host} nao respondeu em {TIMEOUT_CONEXAO_S} s de conexao "
+                 f"({type(e).__name__}). Nenhuma substituicao automatica: este papel responde "
+                 f"nele ou nao responde, para nao devolver resposta de outro modelo com o rotulo "
+                 f"deste.")
+    nomes = {n for m in tags for n in (m.get("name"), m.get("model")) if n}
+    if modelo and modelo not in nomes:
+        sys.exit(f"ERRO: papel {papel} indisponivel: o host {host} responde, porem nao tem o "
+                 f"modelo '{modelo}'. Presentes: {', '.join(sorted(nomes)) or 'nenhum'}. Baixar o "
+                 f"modelo no host ou corrigir o papel; nao se troca o modelo por conta propria.")
+    return tags
+
+
 def chamar_local(modelo, prompt, ctx, max_tokens, temperatura,
-                 esquema=None, pensar=None):
+                 esquema=None, pensar=None, host=None):
     """esquema: dicionario de JSON Schema. Quando dado, o Ollama DECODIFICA RESTRITO a ele e a
     saida e JSON valido por construcao, nao por obediencia ao prompt.
     pensar: False desliga o raciocinio de modelo que pensa (qwen3 e afins).
@@ -201,7 +241,11 @@ def chamar_local(modelo, prompt, ctx, max_tokens, temperatura,
     A resposta vinha vazia porque o modelo gastava os 700 tokens de num_predict pensando e o
     raciocinio era removido depois. Pedir JSON no prompt NAO resolve isso; restringir a
     decodificacao resolve. Ambos os argumentos sao opcionais e o padrao preserva o
-    comportamento anterior, para nao mexer em quem ja chama esta funcao."""
+    comportamento anterior, para nao mexer em quem ja chama esta funcao.
+    host: servidor Ollama alternativo. None mantem o OLLAMA do ambiente, e com ele a chamada sai
+    identica a de antes, inclusive no timeout. E o ULTIMO argumento de proposito: as chamadas
+    posicionais ja existentes (catalogar_acervo.py, indice.py, classificar_sem_texto.py) continuam
+    valendo sem edicao."""
     j = {
         "model": modelo, "prompt": prompt, "stream": False, "keep_alive": "30m",
         "options": {"num_ctx": ctx, "num_predict": max_tokens, "temperature": temperatura}}
@@ -212,7 +256,9 @@ def chamar_local(modelo, prompt, ctx, max_tokens, temperatura,
     if IMAGENS:
         import base64
         j["images"] = [base64.b64encode(Path(i).read_bytes()).decode() for i in IMAGENS]
-    r = requests.post(f"{OLLAMA}/api/generate", timeout=1800, json=j)
+    alvo = (host or "").rstrip("/") or OLLAMA
+    tempo = 1800 if alvo == OLLAMA else (TIMEOUT_CONEXAO_S, 1800)
+    r = requests.post(f"{alvo}/api/generate", timeout=tempo, json=j)
     r.raise_for_status()
     d = r.json()
     return d.get("response", ""), d.get("prompt_eval_count", 0), d.get("eval_count", 0)
@@ -397,16 +443,19 @@ def dividir(texto, orcamento):
     return blocos
 
 
-def executar_local(cfg, instrucao, conteudo, max_tokens, temperatura):
+def executar_local(cfg, instrucao, conteudo, max_tokens, temperatura, papel=""):
     """Contexto FIXO no ctx_max do papel (evita recarga do modelo a cada chamada).
-    Recusa (None) se a estimativa pessimista nao couber: nunca envia prompt que possa ser truncado."""
+    Recusa (None) se a estimativa pessimista nao couber: nunca envia prompt que possa ser truncado.
+    papel: nome, so para a mensagem de recusa de host remoto."""
     prompt = montar_prompt(instrucao, conteudo)
     est = estimar_tokens(prompt)
     ctx = cfg["ctx_max"]
     if est + max_tokens + 256 > ctx:
         return None, est
+    host = host_do_papel(cfg)
     t = time.time()
-    resp, tin, tout = chamar_local(cfg["modelo"], prompt, ctx, max_tokens, temperatura)
+    resp, tin, tout = chamar_local(cfg["modelo"], prompt, ctx, max_tokens, temperatura,
+                                   host=None if host == OLLAMA else host)
     return {"texto": resp, "tin": tin, "tout": tout, "ctx": ctx, "seg": time.time() - t}, est
 
 
@@ -443,9 +492,13 @@ def main():
     a = ap.parse_args()
 
     if a.listar or not (a.papel or a.modelo):
-        print(f"{'PAPEL':22} {'ONDE':6} {'MODELO':46} {'CTX':>7}  USO")
+        # A coluna ONDE mostra o HOST quando o papel declara um: papel local que roda em OUTRA
+        # maquina nao pode parecer igual a papel que roda nesta. Sem host declarado, o texto e o
+        # mesmo de antes.
+        print(f"{'PAPEL':22} {'ONDE':28} {'MODELO':46} {'CTX':>7}  USO")
         for n, c in PAPEIS.items():
-            print(f"{n:22} {c['onde']:6} {c['modelo']:46} {str(c.get('ctx_max', '-')):>7}  {c['uso']}")
+            onde = c["onde"] + (f" {host_do_papel(c).split('//')[-1]}" if c.get("host") else "")
+            print(f"{n:22} {onde:28} {c['modelo']:46} {str(c.get('ctx_max', '-')):>7}  {c['uso']}")
         return
     if a.modelo:
         cfg = {"onde": "local", "modelo": a.modelo, "ctx_max": a.ctx, "max_tokens": 2048, "uso": "avulso"}
@@ -533,7 +586,13 @@ def main():
         cfg = {**cfg, "modelo": quem["modelo"]}       # as estatisticas dizem quem respondeu de fato
         modo = "nuvem"
     else:
-        res, est = (None, estimar_tokens(conteudo)) if a.partes else executar_local(cfg, instrucao, conteudo, max_tokens, a.temperatura)
+        # Papel com host declarado: o ALCANCE e conferido UMA vez, aqui, antes de qualquer
+        # geracao. Em --partes isso evita descobrir que a maquina esta fora depois de metade dos
+        # blocos; e, com um bloco so, a recusa sai em segundos em vez de pendurar.
+        if cfg.get("host"):
+            exigir_alcance(host_do_papel(cfg), a.papel, cfg["modelo"])
+        res, est = ((None, estimar_tokens(conteudo)) if a.partes
+                    else executar_local(cfg, instrucao, conteudo, max_tokens, a.temperatura, a.papel))
         modo = "local"
         if res is None:
             if not a.partes:
@@ -544,7 +603,7 @@ def main():
             print(f"[llm] modo partes: {len(blocos)} blocos de ate ~{orc} tokens", file=sys.stderr)
             parciais, tin, tout = [], 0, 0
             for i, b in enumerate(blocos, 1):
-                r, _ = executar_local(cfg, instrucao, b, max_tokens, a.temperatura)
+                r, _ = executar_local(cfg, instrucao, b, max_tokens, a.temperatura, a.papel)
                 txt = limpar_raciocinio(r["texto"])
                 tin += r["tin"]; tout += r["tout"]
                 if not resposta_vazia(txt):
@@ -556,7 +615,7 @@ def main():
             else:
                 final, _ = executar_local(cfg, "Consolidar as respostas parciais acima em resposta unica, sem repeticao, "
                                                f"preservando TODOS os itens. Instrucao original: {instrucao}",
-                                          "\n\n".join(parciais), max_tokens, a.temperatura)
+                                          "\n\n".join(parciais), max_tokens, a.temperatura, a.papel)
                 texto = final["texto"] if final else "\n".join(parciais)
                 if final:
                     tin += final["tin"]; tout += final["tout"]

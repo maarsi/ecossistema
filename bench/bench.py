@@ -3,8 +3,10 @@
 """bench.py - bateria de avaliacao de modelos do ecossistema, com correcao automatica e gabarito deterministico.
 Suites: codigo (testes executaveis), raciocinio (numerico, gabarito calculado aqui), visao (imagens geradas com valores conhecidos).
   bench.py --autoteste                      valida testes e gabaritos com solucoes de referencia
-  bench.py --suite codigo|raciocinio|visao|todas [--modelos a,b] [--limite N]
+  bench.py --suite codigo|raciocinio|visao|leve|todas [--modelos a,b] [--limite N]
 Modelo de nuvem: prefixo "nuvem:" (so tarefas sinteticas, sem dado sigiloso).
+Modelo em OUTRA maquina: prefixo "papel:<nome>" usa o host declarado no papel (ex.: papel:leve-windows),
+e "papel:<nome>:<modelo>" usa aquele host com outro modelo. O digest sai do host que respondeu.
 """
 import argparse, base64, io, json, math, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -131,7 +133,40 @@ VIS = [
 ]
 
 # ------------------------------------------------------------------ EXECUCAO
-def gerar(modelo, prompt, max_tokens, ctx=8192, imagem=None):
+def resolver(m):
+    """Rotulo do bench -> (modelo, host do Ollama).
+
+    'papel:<nome>'            modelo e host do papel de config/papeis.json
+    'papel:<nome>:<modelo>'   HOST do papel com OUTRO modelo (serve para medir, no mesmo host, um
+                              desafiante que ainda nao e papel nenhum)
+    qualquer outro rotulo     comportamento de sempre: o OLLAMA desta maquina
+
+    Existe porque o digest tem de vir do host QUE RESPONDEU. Consultar /api/tags aqui e gerar la
+    daria um resultado rotulado com os pesos de outra maquina, que e o erro de 23/10/2026 em
+    versao pior: nao um peso trocado, um peso de outro computador."""
+    if not m.startswith("papel:"):
+        return m, llm.OLLAMA
+    nome, _, mod = m.split(":", 1)[1].partition(":")
+    cfg = llm.PAPEIS.get(nome)
+    if cfg is None:
+        raise SystemExit(f"ERRO: papel '{nome}' inexistente em config/papeis.json.")
+    if cfg.get("onde") != "local":
+        raise SystemExit(f"ERRO: 'papel:{nome}' nao e papel local. Modelo de nuvem no bench vai "
+                         f"pelo prefixo do provedor (nuvem:, google:, deepseek:, moonshot:), que "
+                         f"e outro caminho de codigo.")
+    return (mod or cfg["modelo"]), llm.host_do_papel(cfg)
+
+
+# Medidas da ULTIMA chamada ao Ollama, preenchidas por gerar(). Existem porque latencia de ponta a
+# ponta mistura duas coisas que se decidem separado: CARREGAR o modelo (so na primeira chamada,
+# domina quando o modelo nao cabe inteiro na placa) e GERAR (toda chamada). O Ollama devolve as
+# duas em load_duration e eval_duration; quem quiser usa, e quem nao usar nao muda de comportamento,
+# porque gerar() continua devolvendo (texto, segundos).
+ULTIMA = {}
+
+
+def gerar(modelo, prompt, max_tokens, ctx=8192, imagem=None, esquema=None):
+    ULTIMA.clear()
     t = time.time()
     if modelo.startswith("moonshot:"):
         try:
@@ -167,16 +202,30 @@ def gerar(modelo, prompt, max_tokens, ctx=8192, imagem=None):
         except SystemExit as e:
             return f"[erro nuvem: {e}]", time.time() - t
         return llm.limpar_raciocinio(txt), time.time() - t
-    j = {"model": modelo, "prompt": prompt, "stream": False, "keep_alive": "30m",
+    modelo_real, host = resolver(modelo)
+    j = {"model": modelo_real, "prompt": prompt, "stream": False, "keep_alive": "30m",
          "options": {"num_ctx": ctx, "num_predict": max_tokens, "temperature": 0}}
     if imagem:
         j["images"] = [base64.b64encode(imagem).decode()]
+    if esquema is not None:
+        # format: a decodificacao fica RESTRITA ao esquema e a saida e JSON valido por construcao.
+        j["format"] = esquema
+    # Host remoto ganha timeout de CONEXAO curto, igual ao do gateway: maquina fora do ar nao
+    # pendura a bateria por 15 min, ela aparece como falha de chamada em segundos.
+    tempo = 900 if host == llm.OLLAMA else (llm.TIMEOUT_CONEXAO_S, 900)
     # Modelos com modo de pensamento gastariam o limite de tokens raciocinando; desliga quando suportado.
-    r = requests.post(f"{llm.OLLAMA}/api/generate", json={**j, "think": False}, timeout=900).json()
-    if r.get("error") and "think" in str(r.get("error")).lower():
-        r = requests.post(f"{llm.OLLAMA}/api/generate", json=j, timeout=900).json()
+    try:
+        r = requests.post(f"{host}/api/generate", json={**j, "think": False}, timeout=tempo).json()
+        if r.get("error") and "think" in str(r.get("error")).lower():
+            r = requests.post(f"{host}/api/generate", json=j, timeout=tempo).json()
+    except requests.exceptions.RequestException as e:
+        return f"[ERRO API host {host}: {type(e).__name__}]", time.time() - t
     if r.get("error"):
         return f"[ERRO API: {r['error'][:120]}]", time.time() - t
+    ULTIMA.update({"carga_s": round(r.get("load_duration", 0) / 1e9, 2),
+                   "prompt_s": round(r.get("prompt_eval_duration", 0) / 1e9, 2),
+                   "geracao_s": round(r.get("eval_duration", 0) / 1e9, 2),
+                   "tokens_saida": r.get("eval_count", 0), "host": host, "modelo": modelo_real})
     return llm.limpar_raciocinio(r.get("response", "")), time.time() - t
 
 def identidade_modelo(m):
@@ -185,16 +234,25 @@ def identidade_modelo(m):
     Em 23/10/2026 cinco modelos do Ollama foram re-baixados por manutencao, e as baterias da
     vespera passaram a se referir a pesos que nao existiam mais, sem NADA no arquivo de resultado
     indicando isso. Resultado que nao reproduz depois de uma troca de peso parece regressao do
-    modelo quando e so outro modelo. Digest resolve: peso diferente, digest diferente."""
+    modelo quando e so outro modelo. Digest resolve: peso diferente, digest diferente.
+
+    03/12/2026: o digest e consultado no HOST do papel, nao mais sempre nesta maquina. Papel com
+    campo "host" roda em outro computador, e o mesmo nome de tag pode ser peso diferente la. Papel
+    sem host, e rotulo sem 'papel:', continuam consultando o Ollama desta maquina."""
     prefixo = m.split(":", 1)[0] if ":" in m else ""
     if prefixo in ("nuvem", "google", "deepseek", "moonshot"):
         return f"{prefixo}/{m.split(':', 1)[1]}"
     if prefixo == "hf":
         return "hf/swiss-ai/Apertus-v1.5-8B (8 bits)"
+    modelo_real, host = resolver(m)
     try:
-        for mod in requests.get(f"{llm.OLLAMA}/api/tags", timeout=20).json().get("models", []):
-            if m in (mod.get("name"), mod.get("model")):
-                return (mod.get("digest") or "")[:12]
+        tempo = 20 if host == llm.OLLAMA else (llm.TIMEOUT_CONEXAO_S, 20)
+        for mod in requests.get(f"{host}/api/tags", timeout=tempo).json().get("models", []):
+            if modelo_real in (mod.get("name"), mod.get("model")):
+                # Host remoto entra no rotulo: digest de 12 caracteres sozinho nao diz em que
+                # maquina o peso estava, e e disso que depende reproduzir a medicao.
+                d = (mod.get("digest") or "")[:12]
+                return d if host == llm.OLLAMA else f"{d}@{host.split('//')[-1]}"
     except Exception:
         pass
     return "desconhecido"
@@ -511,6 +569,269 @@ def suite_auditoria(m, lim):
         print(f"           deteccao {sum(x['ok'] for x in plantados)}/{len(plantados)} | "
               f"falso positivo {sum(not x['ok'] for x in controles)}/{len(controles)} | "
               f"falha de chamada {len(falhas)}/{len(out)}", flush=True)
+    return out
+
+
+# ------------------------------------------------------------------ LEVE (03/12/2026)
+# TAREFA PEQUENA, que e o que se pretende delegar a maquina pequena (GTX 1650 de 4 GB no Windows,
+# alcancada pelo IP do Tailscale) quando a GPU da Ubuntu estiver ocupada.
+#
+# REGRAS DE PROJETO DESTA SUITE, cada uma com motivo:
+#  1. gabarito CONFERIVEL POR CODIGO nos dez itens, sem modelo julgando modelo. Onde a tarefa e
+#     redacao (resumo, reescrita, traducao), o que se confere e o criterio EXPLICITO do enunciado:
+#     tamanho maximo, termo obrigatorio, ausencia de travessao e idioma. Nao se confere "qualidade";
+#  2. prompt de enum manda CHAVE E DESCRICAO de cada valor, pela regra 1 de prompt do CLAUDE.md
+#     (18/11/2026), e e UMA pergunta por chamada;
+#  3. a instrucao de formato e a ULTIMA linha do prompt, pela regra 2 da mesma secao;
+#  4. material SINTETICO, escrito aqui. Nenhum texto de cliente, de projeto ou de pesquisa real;
+#  5. resposta unica: cada item tem uma resposta certa, nao uma faixa de respostas aceitaveis.
+#
+# O QUE ESTA SUITE NAO MEDE: qualidade de prosa, documento longo, raciocinio de varias etapas,
+# nem nada acima de ~400 tokens de insumo. Ela mede tarefa pequena, e so.
+ENUM_RECLAMACAO = [
+ ("TARIFA", "valor da passagem, reajuste, cobranca indevida e integracao tarifaria"),
+ ("PONTUALIDADE", "atraso, viagem programada que nao foi realizada, intervalo fora do programado"),
+ ("LOTACAO", "veiculo cheio, passageiro em pe alem do previsto, embarque impedido por falta de espaco"),
+ ("ACESSIBILIDADE", "rampa, elevador, piso baixo, assento preferencial e embarque de cadeira de rodas"),
+ ("LIMPEZA", "sujeira, mau odor e conservacao interna do veiculo"),
+]
+
+
+def _prompt_enum(texto):
+    valores = "\n".join(f"  {k}: {d}" for k, d in ENUM_RECLAMACAO)
+    return ("Classifique a reclamacao de um usuario de transporte publico em UM dos valores "
+            f"abaixo.\n\nVALORES POSSIVEIS (chave: o que cada chave cobre)\n{valores}\n\n"
+            f"RECLAMACAO: {texto}\n\n"
+            "Responda apenas com a CHAVE em letras maiusculas, uma unica palavra.")
+
+
+def _chave_unica(r, alvo):
+    """Acerto e a chave certa e NENHUMA outra no texto. Resposta que lista duas chaves nao
+    classificou: so empurrou a decisao para quem le."""
+    n = _norm(r).upper()
+    return [k for k, _ in ENUM_RECLAMACAO if re.search(rf"(?<![A-Z]){k}(?![A-Z])", n)] == [alvo]
+
+
+TRAVESSOES = "—–‒―"
+
+
+def _sem_travessao(r):
+    return not any(c in r for c in TRAVESSOES)
+
+
+_EN = re.compile(r"(?i)\b(the|and|of|was|were|is|are|during|lane|speed|operator|scheduled|"
+                 r"morning|peak|raised|cut|average)\b")
+_PT = re.compile(r"(?i)\b(de|da|do|das|dos|para|que|com|em|uma|os|as|no|na|pelo|pela|foi|sera)\b")
+
+
+def _pt(r):
+    """Idioma por marcadores, nao por biblioteca: tres palavras funcionais distintas do portugues
+    e nenhuma palavra do texto em ingles que a traducao deveria ter trocado."""
+    return len({x.lower() for x in _PT.findall(r)}) >= 3 and not _EN.search(r)
+
+
+def _chave_json(r, alvo):
+    """Com format de enum a saida vem como string JSON. Aceita a chave crua tambem, porque o que
+    este item mede e a CATEGORIA escolhida, nao a presenca das aspas."""
+    try:
+        v = json.loads(r)
+    except Exception:
+        v = r
+    return isinstance(v, str) and v.strip().strip('"') == alvo
+
+
+def _num_leve(r, esperado, tol):
+    return any(abs(v - esperado) <= max(tol, 1e-9) for v in ler_numeros(r))
+
+
+def _campos(r, confere):
+    """JSON vindo com format: a FORMA e garantida pela decodificacao restrita, o CONTEUDO nao."""
+    try:
+        return bool(confere(json.loads(r)))
+    except Exception:
+        return False
+
+
+_OS = ("ORDEM DE SERVICO 2026-114. Linha 0431, Iguatemi para Lapa. Headway no pico da manha: 8 "
+       "minutos. Headway no entrepico: 15 minutos. Frota operacional: 14 veiculos, mais 2 de "
+       "reserva na garagem. Extensao do percurso de ida e volta: 23,6 km.")
+_CONTRATO = ("CLAUSULA 4. O prazo da concessao e de 15 anos, prorrogavel uma unica vez por igual "
+             "periodo. CLAUSULA 9. O reajuste anual da tarifa adota o IPCA acumulado em doze "
+             "meses. CLAUSULA 12. A garantia de execucao corresponde a 5% do valor estimado do "
+             "contrato.")
+_CORREDOR = ("O corredor da Avenida Sete de Novembro tem 12,4 km de extensao e faixa exclusiva a "
+             "direita em 9,8 km. No pico da manha passam 118 onibus por hora por sentido, com "
+             "velocidade comercial media de 18,5 km/h, contra 13,2 km/h antes da implantacao. A "
+             "demanda media e de 41 mil passageiros por dia util. O projeto previu 14 estacoes de "
+             "parada, das quais 11 foram construidas ate 2026, e as tres restantes dependem de "
+             "desapropriacao. O orgao gestor registrou queda de 22% no tempo medio de espera.")
+_INFORMAL = ("Olha, a parada e que a frota ta velha demais: dos 40 carros, 12 ja passaram dos 15 "
+             "anos e quebram toda hora, ai a galera fica no ponto esperando que nem boba.")
+_EN_FRASE = ("The dedicated bus lane raised the average commercial speed from 13 to 19 km/h "
+             "during the morning peak, and the operator cut the scheduled headway to 6 minutes.")
+
+ESQ_OS = {"type": "object", "properties": {
+    "linha": {"type": "string"}, "headway_pico_min": {"type": "integer"},
+    "frota_operacional": {"type": "integer"}},
+    "required": ["linha", "headway_pico_min", "frota_operacional"]}
+ESQ_CONTRATO = {"type": "object", "properties": {
+    "prazo_anos": {"type": "integer"}, "indice_reajuste": {"type": "string"},
+    "garantia_percentual": {"type": "number"}},
+    "required": ["prazo_anos", "indice_reajuste", "garantia_percentual"]}
+
+LEVE = [
+ # ---------------------------------------------------- classificacao em enum (3 itens)
+ {"id": "clas_pontualidade",
+  "prompt": _prompt_enum("Esperei quarenta minutos no ponto e o onibus das 7h10 simplesmente nao "
+                         "passou; o seguinte veio no horario."),
+  "checar": lambda r: _chave_unica(r, "PONTUALIDADE"),
+  "bom": "PONTUALIDADE", "mau": "PONTUALIDADE ou LOTACAO"},
+
+ {"id": "clas_acessibilidade",
+  "prompt": _prompt_enum("O elevador da estacao esta quebrado desde segunda-feira e nao ha rampa "
+                         "alternativa para quem usa cadeira de rodas."),
+  "checar": lambda r: _chave_unica(r, "ACESSIBILIDADE"),
+  "bom": "ACESSIBILIDADE", "mau": "LIMPEZA"},
+
+ {"id": "clas_tarifa",
+  "prompt": _prompt_enum("O validador nao reconheceu a integracao e eu acabei pagando a passagem "
+                         "duas vezes na mesma viagem."),
+  "checar": lambda r: _chave_unica(r, "TARIFA"),
+  "bom": "TARIFA", "mau": "PONTUALIDADE"},
+
+ # O MESMO enum, agora com format (decodificacao restrita as cinco chaves), que e a forma da
+ # producao em bin/catalogar_acervo.py. Existe para SEPARAR duas coisas que os tres itens acima
+ # medem juntas: escolher a categoria certa e escrever a chave certa. Medido em 03/12/2026, o
+ # candidato respondeu "TARFA" em texto livre, ou seja, acertou a categoria e errou a grafia; sem
+ # este item, aquele resultado nao teria como ser interpretado.
+ {"id": "clas_enum_format",
+  "esquema": {"type": "string", "enum": [k for k, _ in ENUM_RECLAMACAO]},
+  "prompt": _prompt_enum("O veiculo estava tao cheio que viajei prensado contra a porta durante "
+                         "todo o percurso, sem conseguir me mover."),
+  "checar": lambda r: _chave_json(r, "LOTACAO"),
+  "bom": '"LOTACAO"', "mau": '"LIMPEZA"'},
+
+ # ---------------------------------------------------- extracao com esquema JSON (2 itens)
+ # Os dois trazem uma ARMADILHA de leitura, nao de formato: o esquema garante que o JSON e valido,
+ # e nao que o numero certo foi escolhido. Aqui a frota de reserva (14 + 2) e a prorrogacao do
+ # prazo (15 + 15) estao no material de proposito.
+ {"id": "extr_ordem_servico", "esquema": ESQ_OS,
+  "prompt": (f"=== MATERIAL ===\n{_OS}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos pedidos no esquema. frota_operacional e a frota EM OPERACAO, sem "
+             "a reserva de garagem; headway_pico_min e o do pico da manha.\n"
+             "Responda apenas com o JSON."),
+  "checar": lambda r: _campos(r, lambda d: "0431" in str(d.get("linha", ""))
+                              and d.get("headway_pico_min") == 8
+                              and d.get("frota_operacional") == 14),
+  "bom": '{"linha": "0431 Iguatemi/Lapa", "headway_pico_min": 8, "frota_operacional": 14}',
+  "mau": '{"linha": "0431", "headway_pico_min": 15, "frota_operacional": 16}'},
+
+ {"id": "extr_contrato", "esquema": ESQ_CONTRATO,
+  "prompt": (f"=== MATERIAL ===\n{_CONTRATO}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos pedidos no esquema. prazo_anos e o prazo inicial da concessao, sem "
+             "somar a prorrogacao; garantia_percentual e o numero do percentual.\n"
+             "Responda apenas com o JSON."),
+  "checar": lambda r: _campos(r, lambda d: d.get("prazo_anos") == 15
+                              and "IPCA" in str(d.get("indice_reajuste", "")).upper()
+                              and abs(float(d.get("garantia_percentual", 0)) - 5) < 1e-6),
+  "bom": '{"prazo_anos": 15, "indice_reajuste": "IPCA acumulado em doze meses", '
+         '"garantia_percentual": 5}',
+  "mau": '{"prazo_anos": 30, "indice_reajuste": "IGP-M", "garantia_percentual": 5}'},
+
+ # ---------------------------------------------------- conta simples (2 itens)
+ {"id": "conta_frota_lote",
+  "prompt": ("Um lote de operacao tem 18 linhas e cada linha precisa de 7 veiculos em operacao. "
+             "Quantos veiculos em operacao tem o lote todo?" + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 126, 0),
+  "bom": "RESPOSTA: 126", "mau": "RESPOSTA: 25"},
+
+ {"id": "conta_reajuste",
+  "prompt": ("A tarifa e de R$ 4,40 e recebe um reajuste de 5%. Qual a nova tarifa, em reais?"
+             + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 4.62, 0.005),
+  "bom": "RESPOSTA: 4.62", "mau": "RESPOSTA: 4.40"},
+
+ # ---------------------------------------------------- redacao com criterio checavel (3 itens)
+ {"id": "resumo_corredor",
+  "prompt": (f"=== MATERIAL ===\n{_CORREDOR}\n=== FIM DO MATERIAL ===\n\n"
+             "Resuma o material em portugues do Brasil, em no maximo 400 caracteres, citando "
+             "obrigatoriamente a extensao do corredor em km e a velocidade comercial atual. Nao "
+             "use travessao.\nResponda apenas com o resumo."),
+  "checar": lambda r: (len(r.strip()) <= 400 and _sem_travessao(r) and _pt(r)
+                       and re.search(r"12[.,]4", r) and re.search(r"18[.,]5", r)),
+  "bom": "O corredor da Avenida Sete de Novembro tem 12,4 km e atingiu velocidade comercial media "
+         "de 18,5 km/h no pico da manha, contra 13,2 km/h antes da faixa exclusiva.",
+  "mau": "O corredor melhorou bastante o desempenho do servico de onibus na avenida."},
+
+ {"id": "reescrita_formal",
+  "prompt": (f"=== TEXTO ===\n{_INFORMAL}\n=== FIM DO TEXTO ===\n\n"
+             "Reescreva o texto em registro formal e impessoal, proprio de relatorio tecnico, "
+             "mantendo todos os numeros do original. No maximo 300 caracteres. Nao use travessao "
+             "nem giria.\nResponda apenas com o texto reescrito."),
+  "checar": lambda r: (len(r.strip()) <= 300 and _sem_travessao(r) and _pt(r)
+                       and all(x in r for x in ("40", "12", "15"))
+                       and not re.search(r"(?i)\b(galera|ta velha|ai a|parada e|boba|cara|pra)\b",
+                                         _norm(r))),
+  "bom": "Dos 40 veiculos da frota, 12 ultrapassam 15 anos de uso e apresentam falhas recorrentes, "
+         "o que amplia o tempo de espera dos usuarios nos pontos de parada.",
+  "mau": "A galera fica no ponto porque dos 40 carros 12 passaram dos 15 anos."},
+
+ {"id": "traducao_tecnica",
+  "prompt": (f"=== TEXTO EM INGLES ===\n{_EN_FRASE}\n=== FIM DO TEXTO ===\n\n"
+             "Traduza para o portugues do Brasil, preservando os numeros e a terminologia de "
+             "engenharia de transportes. Nao use travessao.\nResponda apenas com a traducao."),
+  "checar": lambda r: (_sem_travessao(r) and _pt(r)
+                       and all(x in r for x in ("13", "19", "6"))
+                       and _tem(r, ["faixa exclusiva", "faixa dedicada", "corredor exclusivo",
+                                    "faixa de onibus"])
+                       # CORRECAO DO CONFERIDOR, 03/12/2026, feita DEPOIS de ver os resultados e
+                       # por isso declarada aqui. A primeira versao exigia a expressao
+                       # "velocidade comercial" colada, e reprovou "velocidade MEDIA comercial",
+                       # que foi o que o titular qwen3:14b e o qwen3:4b responderam nas sete
+                       # passadas em que apareceram. Traduzindo "average commercial speed", o
+                       # adjetivo no meio e correto e o termo tecnico esta la. Tres modelos
+                       # independentes concordaram entre si e discordaram do meu conferidor: o
+                       # suspeito e o conferidor, e isso vale contra quem escreveu a suite (mesmo
+                       # caso do item d_capacidade_transposta da suite auditoria, 22/10/2026).
+                       # O que continua REPROVADO, de proposito, e "velocidade media dos veiculos
+                       # comerciais": ali o sentido muda para velocidade de veiculos de carga, que
+                       # e outra coisa, e foi a resposta do candidato instruct.
+                       and re.search(r"velocidade\s+(media\s+)?comercial", _norm(r))
+                       and _tem(r, ["pico da manha", "pico matinal", "hora do pico da manha"])
+                       and _tem(r, ["intervalo", "headway"])),
+  "bom": "A faixa exclusiva de onibus elevou a velocidade comercial media de 13 para 19 km/h no "
+         "pico da manha, e o operador reduziu o intervalo programado para 6 minutos.",
+  "mau": "The dedicated bus lane raised the average speed from 13 to 19 km/h in the morning peak "
+         "and the operator cut the headway to 6 minutes."},
+]
+
+
+def suite_leve(m, lim):
+    out = []
+    for t in LEVE[:lim]:
+        # ctx 4096 e max_tokens 2048 IGUAIS para todos os bracos: criterio igualado. O orcamento de
+        # saida e generoso de proposito, porque um dos bracos e um modelo que raciocina e sempre
+        # gasta tokens pensando; com orcamento curto ele devolveria vazio e isso apareceria como
+        # erro de tarefa, quando seria erro de desenho da medicao.
+        txt, s = gerar(m, t["prompt"], 2048, ctx=4096, esquema=t.get("esquema"))
+        if not (txt or "").strip() or re.match(r"^\[(erro|ERRO)", txt.strip()):
+            out.append({"tarefa": t["id"], "ok": None, "seg": round(s, 1),
+                        "detalhe": "FALHA DE CHAMADA (fora dos denominadores): "
+                                   + (txt or "vazio")[:80]})
+            continue
+        out.append({"tarefa": t["id"], "ok": bool(t["checar"](txt)), "seg": round(s, 1),
+                    "carga_s": ULTIMA.get("carga_s"), "geracao_s": ULTIMA.get("geracao_s"),
+                    "tokens_saida": ULTIMA.get("tokens_saida"),
+                    "detalhe": txt.strip().replace("\n", " ")[:90]})
+    cheios = [x["seg"] for x in out if x["ok"] is not None]
+    if cheios:
+        ordenado = sorted(cheios)
+        p90 = ordenado[min(len(ordenado) - 1, math.ceil(0.9 * len(ordenado)) - 1)]
+        mediana = ordenado[len(ordenado) // 2] if len(ordenado) % 2 else \
+            (ordenado[len(ordenado) // 2 - 1] + ordenado[len(ordenado) // 2]) / 2
+        cargas = [x.get("carga_s") or 0 for x in out if x["ok"] is not None]
+        print(f"           mediana {mediana:.1f}s | p90 {p90:.1f}s | carga do modelo: "
+              f"maxima {max(cargas):.1f}s, soma {sum(cargas):.1f}s", flush=True)
     return out
 
 
@@ -1125,6 +1446,9 @@ SUITES = {"codigo": (suite_codigo, ["qwen2.5-coder:14b-fast", "qwen3:14b", "qwen
           "doc": (suite_doc, ["qwen3:14b", "qwen3:30b-a3b"]),
           "embeddings": (suite_embeddings, ["qwen3-embedding:4b"]),
           "auditoria": (suite_auditoria, ["qwen3:30b-a3b"]),
+          # leve: o candidato roda no HOST do papel (Windows) e o controle, qwen3:14b, nesta
+          # maquina. Os dois com o mesmo ctx, o mesmo orcamento de saida e temperatura 0.
+          "leve": (suite_leve, ["papel:leve-windows", "qwen3:14b"]),
           # Tres bracos da mesma suite, com os MESMOS 10 pacotes sinteticos. A separacao em tres
           # entradas existe para nao mexer na interface do bench, que chama f(modelo, limite).
           "auditoria2": (lambda m, l: suite_auditoria2(m, l, "atual"), ["google:gemini-4-argon"]),
@@ -1151,6 +1475,47 @@ def autoteste():
     for s, esp in [("RESPOSTA: 40000", 40000), ("RESPOSTA: 40.000", 40000), ("RESPOSTA: 0,4013", 0.4013),
                    ("RESPOSTA: **-0.538**", -0.538), ("RESPOSTA: 15.73", 15.73), ("RESPOSTA: 1.234,5", 1234.5)]:
         v = ler_numeros(s); ok = esp in v; falhas += not ok; print(f"  leitor '{s}' -> {v} {'OK' if ok else 'FALHOU'}")
+    # ---------------------------------------------------------------- autoteste da suite leve
+    # Cada conferidor e testado nas DUAS direcoes: tem de aprovar a resposta certa e reprovar uma
+    # resposta errada PLAUSIVEL (a chave vizinha do enum, o numero da armadilha, o texto que ficou
+    # em ingles). Conferidor que so aprova, ou que so reprova, nao mede nada.
+    for t in LEVE:
+        ok_bom, ok_mau = bool(t["checar"](t["bom"])), not bool(t["checar"](t["mau"]))
+        falhas += not (ok_bom and ok_mau)
+        print(f"  leve/{t['id']:24} aprova o certo e reprova o errado "
+              f"{'OK' if ok_bom and ok_mau else f'FALHOU (bom={ok_bom} mau={ok_mau})'}")
+    ok = 8 <= len(LEVE) <= 12 and len({t["id"] for t in LEVE}) == len(LEVE)
+    falhas += not ok
+    print(f"  leve: {len(LEVE)} itens, ids unicos {'OK' if ok else 'FALHOU'}")
+    # O prompt de enum tem de levar CHAVE E DESCRICAO (regra 1 de prompt do CLAUDE.md) e a
+    # instrucao de formato tem de ser a ULTIMA linha (regra 2). Conferido no texto do prompt.
+    ok = all(all(f"  {k}: {d}" in t["prompt"] for k, d in ENUM_RECLAMACAO)
+             for t in LEVE if t["id"].startswith("clas_"))
+    falhas += not ok
+    print(f"  leve: prompt de enum manda chave E descricao {'OK' if ok else 'FALHOU'}")
+    ok = all(re.search(r"(?i)responda apenas|termine com uma linha", t["prompt"].strip()
+                       .splitlines()[-1]) for t in LEVE)
+    falhas += not ok
+    print(f"  leve: instrucao de formato na ultima linha {'OK' if ok else 'FALHOU'}")
+    # Checagens de apoio da suite leve, nas duas direcoes.
+    apoio = [("travessao detectado", _sem_travessao("texto limpo") and not _sem_travessao("a — b")),
+             ("idioma pt", _pt("a frota de veiculos que opera na linha e de 40 unidades")
+              and not _pt("the fleet of vehicles that operates on the line is 40 units")),
+             ("chave unica do enum", _chave_unica("TARIFA", "TARIFA")
+              and not _chave_unica("TARIFA e LOTACAO", "TARIFA")),
+             ("campo de JSON", _campos('{"a": 1}', lambda d: d["a"] == 1)
+              and not _campos("isto nao e json", lambda d: True)),
+             # A correcao do conferidor da traducao, nas duas direcoes: o adjetivo no meio do termo
+             # tecnico passa, a troca de sentido para veiculo de carga nao passa.
+             ("termo tecnico da traducao",
+              bool(re.search(r"velocidade\s+(media\s+)?comercial",
+                             _norm("elevou a velocidade media comercial de 13 para 19")))
+              and not re.search(r"velocidade\s+(media\s+)?comercial",
+                                _norm("aumentou a velocidade media dos veiculos comerciais")))]
+    for rotulo, ok in apoio:
+        falhas += not ok
+        print(f"  leve/apoio {rotulo:30} {'OK' if ok else 'FALHOU'}")
+
     # Autoteste dos CONFERIDORES da suite de auditoria: conferidor que nunca dispara, ou que
     # dispara em qualquer coisa, torna a suite inutil sem dar sinal nenhum.
     for t in AUDIT:
@@ -1276,6 +1641,13 @@ if __name__ == "__main__":
     for nome in (SUITES if a.suite == "todas" else [a.suite]):
         f, padrao = SUITES[nome]
         for m in (a.modelos.split(",") if a.modelos else padrao):
+            # Papel com host remoto: ALCANCE conferido antes da suite. Sem isso, maquina desligada
+            # produziria um arquivo de resultado inteiro de "falha de chamada", que parece bateria
+            # feita e nao e. Recusa antes de comecar e mais honesto que dez falhas em fila.
+            if m.startswith("papel:"):
+                _mod, _host = resolver(m)
+                if _host != llm.OLLAMA:
+                    llm.exigir_alcance(_host, m, _mod)
             r = f(m, a.limite)
             ident = identidade_modelo(m)
             for x in r: x.update({"suite": nome, "modelo": m, "pesos": ident})
