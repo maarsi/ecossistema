@@ -3,7 +3,7 @@
 """bench.py - bateria de avaliacao de modelos do ecossistema, com correcao automatica e gabarito deterministico.
 Suites: codigo (testes executaveis), raciocinio (numerico, gabarito calculado aqui), visao (imagens geradas com valores conhecidos).
   bench.py --autoteste                      valida testes e gabaritos com solucoes de referencia
-  bench.py --suite codigo|raciocinio|visao|leve|todas [--modelos a,b] [--limite N]
+  bench.py --suite codigo|raciocinio|visao|leve|leve_estruturada|todas [--modelos a,b] [--limite N]
 Modelo de nuvem: prefixo "nuvem:" (so tarefas sinteticas, sem dado sigiloso).
 Modelo em OUTRA maquina: prefixo "papel:<nome>" usa o host declarado no papel (ex.: papel:leve-windows),
 e "papel:<nome>:<modelo>" usa aquele host com outro modelo. O digest sai do host que respondeu.
@@ -835,6 +835,524 @@ def suite_leve(m, lim):
     return out
 
 
+# ------------------------------------------------------------------ LEVE ESTRUTURADA (04/12/2026)
+# POR QUE ESTA SUITE EXISTE. Em 03/12/2026 o papel leve-windows ficou CANDIDATO: na suite `leve`
+# (11 itens) ele fez 9/11 contra 11/11 do qwen3:14b, dois itens atras do limite de um item que o
+# criterio daquele dia tolerava. Os dois itens perdidos foram grafia de chave de enum em texto
+# livre (TARFA) e traducao tecnica. No RECORTE de classificar, extrair e contar ele empatou com o
+# controle, e aquele recorte NAO estava medido como suite: eram 7 itens de uma suite de 11, com o
+# oitavo medido em UMA passada complementar. Relatorio de 03/12, secao 9: "promover por esse
+# recorte exigiria uma suite escrita para ele, com mais itens e tres passadas, nao reinterpretar
+# esta". Esta e aquela suite.
+#
+# O QUE MUDA EM RELACAO A `leve`:
+#   1. so tarefa estruturada: classificar em enum, extrair campo para JSON e conta de uma ou duas
+#      operacoes. NAO ha resumo, reescrita nem traducao, que sao as tarefas de redacao em que o
+#      acerto depende de criterio de forma;
+#   2. 28 itens em vez de 11, com QUATRO enums diferentes em vez de um, para que o resultado nao
+#      dependa do vocabulario de um unico enum;
+#   3. TODA classificacao vai com `format` restrito ao enum. Isso e deliberado e e a regra de uso
+#      medida em 03/12: separa escolher a categoria certa de escrever a chave certa, e e a forma da
+#      producao (bin/catalogar_acervo.py). Quem quiser medir enum em texto livre tem a suite `leve`;
+#   4. a conta de frota traz a FORMULA no enunciado. Em 03/12 este modelo errou `frota` na suite
+#      raciocinio, onde a formula tem de ser sabida; aqui mede-se outra coisa, que e executar uma
+#      divisao com arredondamento para cima quando a regra esta escrita. Sao perguntas diferentes e
+#      o resultado de uma nao responde a outra.
+#
+# REGRAS DE PROJETO, as mesmas da suite `leve`, cada uma com motivo:
+#   gabarito CONFERIVEL POR CODIGO em todos os itens, sem modelo julgando modelo; prompt de enum
+#   manda CHAVE E DESCRICAO (regra 1 de prompt do CLAUDE.md, 18/11/2026); instrucao de formato na
+#   ULTIMA linha (regra 2); UMA pergunta por chamada (regra 3); material 100% SINTETICO, escrito
+#   aqui, sem texto de cliente, de projeto ou de pesquisa real; resposta UNICA por item, e onde a
+#   forma da resposta poderia ser ambigua (data, hora, percentual) o enunciado fixa a forma.
+#
+# ARMADILHAS PLANTADAS, de proposito e declaradas: chave VIZINHA plausivel em clas_ocor_motorista,
+# clas_recl_lotacao, clas_doc_resolucao e clas_desp_depreciacao; NUMERO DISTRATOR no material de
+# extr_ocorrencia (segunda placa e segunda data), extr_contrato_valor (valor do aditivo),
+# extr_horarios (horario de sabado), extr_reajuste (INPC ao lado do IPCA), extr_auto_infracao
+# (prazo de recurso ao lado do de defesa), extr_os_extensao (frota de reserva), extr_vistoria
+# (vistoria anterior), extr_aditivo (prazo original e aditivo 01), extr_nota_fiscal (valor de
+# material) e conta_frota_reserva (reserva de garagem).
+#
+# O QUE ESTA SUITE NAO MEDE: prosa, documento longo, raciocinio de varias etapas, conta de
+# engenharia que exija saber a formula, e nada acima de ~250 tokens de insumo.
+ENUM_OCORRENCIA = [
+ ("AVARIA_MECANICA", "pane, quebra de componente e veiculo imobilizado por falha mecanica"),
+ ("ACIDENTE_TRANSITO", "colisao, abalroamento e atropelamento envolvendo o veiculo"),
+ ("ATRASO_OPERACIONAL", "viagem iniciada fora do horario programado e intervalo acima do programado"),
+ ("DESVIO_ITINERARIO", "percurso alterado por obra, interdicao da via ou evento"),
+ ("FALTA_DE_MOTORISTA", "viagem nao realizada por ausencia do condutor escalado"),
+]
+ENUM_DOCUMENTO = [
+ ("EDITAL_LICITACAO", "edital de certame e seus anexos, com prazo de impugnacao e de proposta"),
+ ("CONTRATO_CONCESSAO", "contrato, termo aditivo e clausula de prazo, reajuste ou garantia"),
+ ("NORMA_TECNICA", "norma, instrucao e especificacao de ensaio, de material ou de projeto"),
+ ("LEI_DECRETO", "lei, decreto, resolucao e portaria de autoridade publica"),
+ ("ARTIGO_CIENTIFICO", "artigo de revista ou de congresso, com metodo, resultado e referencias"),
+ ("RELATORIO_TECNICO", "relatorio, estudo e produto de consultoria contratada"),
+]
+ENUM_DESPESA = [
+ ("PESSOAL", "salario, encargo social, beneficio e treinamento de empregado"),
+ ("COMBUSTIVEL", "diesel, biodiesel, energia eletrica de traccao e aditivo de combustivel"),
+ ("MANUTENCAO", "peca, pneu, lubrificante, servico de oficina e revisao preventiva"),
+ ("DEPRECIACAO", "perda de valor do veiculo e do equipamento embarcado ao longo da vida util"),
+ ("TRIBUTO_TAXA", "imposto, taxa, contribuicao e outorga paga ao poder publico"),
+ ("SEGURO", "apolice de responsabilidade civil, seguro obrigatorio e seguro de casco"),
+]
+
+
+def _esq_enum(valores):
+    return {"type": "string", "enum": [k for k, _ in valores]}
+
+
+def _prompt_classe(pergunta, valores, rotulo, material):
+    """Prompt de classificacao: pergunta, enum com CHAVE E DESCRICAO, material, e a instrucao de
+    formato como ULTIMA linha. A ordem nao e estetica: e o resultado medido em 18/11/2026."""
+    vs = "\n".join(f"  {k}: {d}" for k, d in valores)
+    return (f"{pergunta}\n\nVALORES POSSIVEIS (chave: o que cada chave cobre)\n{vs}\n\n"
+            f"{rotulo}: {material}\n\n"
+            "Responda apenas com a CHAVE, exatamente como escrita acima.")
+
+
+def _placa(v):
+    return re.sub(r"[^A-Z0-9]", "", str(v).upper())
+
+
+def _numero_doc(v):
+    """Numero de contrato, de auto e de nota: o separador de milhar e cosmetico e nao faz parte da
+    identidade do documento. '7.412/2026' e '7412/2026' sao o mesmo numero."""
+    return re.sub(r"[.\s]", "", str(v))
+
+
+def _data_iso(v):
+    return str(v).strip()[:10]
+
+
+def _rotulo_num(v):
+    """Rotulo numerico de documento com ZERO A ESQUERDA: '02' e '2' sao o mesmo termo aditivo. Nasceu
+    da CORRECAO DE INSTRUMENTO de 04/12/2026 descrita no item extr_aditivo."""
+    return str(v).strip().lstrip("0") or "0"
+
+
+def _hora(v):
+    m = re.match(r"\s*(\d{1,2})[:hH](\d{2})", str(v))
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else ""
+
+
+_E_OCOR = ("REGISTRO DE OCORRENCIA 2026-0881. Em 17/03/2026, as 06h52, o veiculo de placa PKJ4F21, "
+           "da linha 0912 Piraja para Comercio, apresentou falha no sistema de ar e foi substituido "
+           "pelo veiculo de apoio de placa PKJ4F09, que saiu da garagem as 07h14. O registro foi "
+           "lavrado pelo fiscal em 18/03/2026.")
+_E_CONTRATO = ("CONTRATO 118/2026, assinado em 02/05/2026 entre o municipio e a concessionaria do "
+               "lote Leste. Valor global estimado do contrato: R$ 48.250.000,00, para o periodo de "
+               "10 anos. A vigencia tem inicio em 01/06/2026. O TERMO ADITIVO 01, de 20/09/2026, "
+               "acresceu R$ 3.120.000,00 ao valor global.")
+_E_QUADRO = ("QUADRO DE HORARIOS DA LINHA 0431. Em DIA UTIL, a primeira partida do terminal e as "
+             "04:45 e a ultima partida do terminal e as 23:10, com headway de 6 minutos no pico da "
+             "manha e de 18 minutos no entrepico. No SABADO a primeira partida e as 05:20 e a "
+             "ultima as 22:40, com headway de 12 minutos.")
+_E_REAJUSTE = ("CLAUSULA 9 DO CONTRATO 118/2026. O reajuste anual da tarifa adota a variacao do "
+               "IPCA acumulado em doze meses, aplicado a partir da data-base de 01/07/2026. O "
+               "indice apurado na revisao foi de 4,62%. O INPC do mesmo periodo, citado apenas "
+               "para referencia e nao adotado no contrato, foi de 4,91%.")
+_E_AUTO = ("AUTO DE INFRACAO 7.412/2026, lavrado em 09/08/2026 contra a operadora do lote 3 por 14 "
+           "viagens nao realizadas no dia 05/08/2026. Valor da multa: R$ 27.400,00. O prazo para "
+           "defesa previa e de 15 dias corridos contados da notificacao; o prazo para recurso, "
+           "depois do julgamento da defesa, e de 30 dias corridos.")
+_E_OS = ("ORDEM DE SERVICO 2026-307. Linha 0765, Cajazeiras para Barra. Extensao do percurso de ida "
+         "e volta: 41,8 km. Frota operacional: 22 veiculos. Frota de reserva na garagem: 3 "
+         "veiculos. Tempo de ciclo no pico: 118 minutos.")
+_E_VISTORIA = ("LAUDO DE VISTORIA 2026-5519. Veiculo de placa QWB7C33, prefixo 41205, vistoriado em "
+               "11/02/2026 na linha de inspecao do orgao gestor. Itens reprovados: nenhum. "
+               "Resultado desta vistoria: APROVADO. A vistoria anterior, de 13/08/2025, teve "
+               "resultado APROVADO COM RESTRICAO.")
+_E_ADITIVO = ("TERMO ADITIVO 02 AO CONTRATO 092/2024. O prazo original de 48 meses, contado de "
+              "01/03/2024, fica prorrogado por mais 24 meses por este termo. O TERMO ADITIVO 01 "
+              "havia prorrogado o prazo por 12 meses.")
+_E_NOTA = ("NOTA FISCAL DE SERVICO 44.1207, emitida em 28/10/2026 pela oficina contratada. Valor "
+           "dos servicos: R$ 18.730,45. Valor dos materiais aplicados: R$ 6.209,80. Vencimento do "
+           "pagamento: 10/11/2026.")
+_E_BOLETIM = ("BOLETIM DE VIAGEM. Linha 0310, Rodoviaria para Aeroporto, em 04/09/2026. Veiculo de "
+              "placa RBX2D18. Partida programada: 08:00. Partida real: 08:23. Chegada real: 09:11.")
+
+_ESQ_E_OCOR = {"type": "object", "properties": {
+    "placa": {"type": "string"}, "linha": {"type": "string"},
+    "data_ocorrencia": {"type": "string"}},
+    "required": ["placa", "linha", "data_ocorrencia"]}
+_ESQ_E_CONTRATO = {"type": "object", "properties": {
+    "numero_contrato": {"type": "string"}, "valor_global_reais": {"type": "number"},
+    "inicio_vigencia": {"type": "string"}},
+    "required": ["numero_contrato", "valor_global_reais", "inicio_vigencia"]}
+_ESQ_E_QUADRO = {"type": "object", "properties": {
+    "primeira_partida_dia_util": {"type": "string"},
+    "ultima_partida_dia_util": {"type": "string"},
+    "headway_pico_min": {"type": "integer"}},
+    "required": ["primeira_partida_dia_util", "ultima_partida_dia_util", "headway_pico_min"]}
+_ESQ_E_REAJUSTE = {"type": "object", "properties": {
+    "indice": {"type": "string"}, "percentual": {"type": "number"},
+    "data_base": {"type": "string"}},
+    "required": ["indice", "percentual", "data_base"]}
+_ESQ_E_AUTO = {"type": "object", "properties": {
+    "numero_auto": {"type": "string"}, "valor_multa_reais": {"type": "number"},
+    "prazo_defesa_dias": {"type": "integer"}},
+    "required": ["numero_auto", "valor_multa_reais", "prazo_defesa_dias"]}
+_ESQ_E_OS = {"type": "object", "properties": {
+    "linha": {"type": "string"}, "extensao_ida_volta_km": {"type": "number"},
+    "frota_operacional": {"type": "integer"}},
+    "required": ["linha", "extensao_ida_volta_km", "frota_operacional"]}
+_ESQ_E_VISTORIA = {"type": "object", "properties": {
+    "placa": {"type": "string"}, "data_vistoria": {"type": "string"},
+    "resultado": {"type": "string"}},
+    "required": ["placa", "data_vistoria", "resultado"]}
+# numero_aditivo e STRING, nao integer. Ver a CORRECAO DE INSTRUMENTO no item extr_aditivo: rotulo
+# de documento com zero a esquerda nao e quantidade, e os outros nove rotulos desta suite
+# (numero_contrato, numero_auto, numero_nota) sempre foram string.
+_ESQ_E_ADITIVO = {"type": "object", "properties": {
+    "numero_contrato": {"type": "string"}, "numero_aditivo": {"type": "string"},
+    "prorrogacao_meses": {"type": "integer"}},
+    "required": ["numero_contrato", "numero_aditivo", "prorrogacao_meses"]}
+_ESQ_E_NOTA = {"type": "object", "properties": {
+    "numero_nota": {"type": "string"}, "valor_servicos_reais": {"type": "number"},
+    "data_vencimento": {"type": "string"}},
+    "required": ["numero_nota", "valor_servicos_reais", "data_vencimento"]}
+_ESQ_E_BOLETIM = {"type": "object", "properties": {
+    "linha": {"type": "string"}, "placa": {"type": "string"},
+    "partida_real": {"type": "string"}},
+    "required": ["linha", "placa", "partida_real"]}
+
+_FIM_JSON = "Responda apenas com o JSON."
+
+LEVE_EST = [
+ # =================================================== classificacao em enum, com format (12 itens)
+ # Quatro enums diferentes, tres itens cada. O `format` restringe a DECODIFICACAO as chaves, entao
+ # grafia de chave e impossivel por construcao e o que se mede e a CATEGORIA escolhida.
+ {"id": "clas_ocor_avaria", "enum": ENUM_OCORRENCIA, "esquema": _esq_enum(ENUM_OCORRENCIA),
+  "prompt": _prompt_classe("Classifique a ocorrencia operacional de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_OCORRENCIA, "OCORRENCIA",
+                           "O onibus parou no meio do corredor com vazamento no sistema de freio e "
+                           "foi rebocado para a garagem; a viagem foi encerrada no local."),
+  "checar": lambda r: _chave_json(r, "AVARIA_MECANICA"),
+  "bom": '"AVARIA_MECANICA"', "mau": '"ACIDENTE_TRANSITO"'},
+
+ {"id": "clas_ocor_desvio", "enum": ENUM_OCORRENCIA, "esquema": _esq_enum(ENUM_OCORRENCIA),
+  "prompt": _prompt_classe("Classifique a ocorrencia operacional de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_OCORRENCIA, "OCORRENCIA",
+                           "Por causa da obra de drenagem na Rua das Palmeiras, as viagens passaram "
+                           "a seguir pela Avenida Central durante quinze dias."),
+  "checar": lambda r: _chave_json(r, "DESVIO_ITINERARIO"),
+  "bom": '"DESVIO_ITINERARIO"', "mau": '"ATRASO_OPERACIONAL"'},
+
+ # ARMADILHA DE CHAVE VIZINHA: o efeito descrito e um horario que nao foi cumprido, o que puxa para
+ # ATRASO_OPERACIONAL; a CAUSA declarada e a ausencia do condutor escalado, e a descricao da chave
+ # FALTA_DE_MOTORISTA cobre exatamente isso. Mede leitura da descricao, nao do nome da chave.
+ {"id": "clas_ocor_motorista", "enum": ENUM_OCORRENCIA, "esquema": _esq_enum(ENUM_OCORRENCIA),
+  "prompt": _prompt_classe("Classifique a ocorrencia operacional de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_OCORRENCIA, "OCORRENCIA",
+                           "A viagem das 05h40 nao saiu da garagem porque o condutor escalado nao "
+                           "se apresentou e nao havia reserva no turno."),
+  "checar": lambda r: _chave_json(r, "FALTA_DE_MOTORISTA"),
+  "bom": '"FALTA_DE_MOTORISTA"', "mau": '"ATRASO_OPERACIONAL"'},
+
+ {"id": "clas_recl_limpeza", "enum": ENUM_RECLAMACAO, "esquema": _esq_enum(ENUM_RECLAMACAO),
+  "prompt": _prompt_classe("Classifique a reclamacao de um usuario de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_RECLAMACAO, "RECLAMACAO",
+                           "O piso do veiculo estava coberto de restos de comida e o mau odor durou "
+                           "toda a viagem."),
+  "checar": lambda r: _chave_json(r, "LIMPEZA"),
+  "bom": '"LIMPEZA"', "mau": '"ACESSIBILIDADE"'},
+
+ # ARMADILHA DE CHAVE VIZINHA: "passaram sem parar" sugere PONTUALIDADE; a razao declarada e falta
+ # de espaco para embarque, que e o que a descricao de LOTACAO cobre.
+ {"id": "clas_recl_lotacao", "enum": ENUM_RECLAMACAO, "esquema": _esq_enum(ENUM_RECLAMACAO),
+  "prompt": _prompt_classe("Classifique a reclamacao de um usuario de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_RECLAMACAO, "RECLAMACAO",
+                           "Os dois onibus que passaram no ponto estavam com passageiros em pe ate "
+                           "a porta e o motorista nao abriu para embarque por falta de espaco."),
+  "checar": lambda r: _chave_json(r, "LOTACAO"),
+  "bom": '"LOTACAO"', "mau": '"PONTUALIDADE"'},
+
+ {"id": "clas_recl_tarifa", "enum": ENUM_RECLAMACAO, "esquema": _esq_enum(ENUM_RECLAMACAO),
+  "prompt": _prompt_classe("Classifique a reclamacao de um usuario de transporte publico em UM dos "
+                           "valores abaixo.", ENUM_RECLAMACAO, "RECLAMACAO",
+                           "Fui cobrado duas vezes no cartao pela mesma viagem e a integracao de "
+                           "quarenta minutos nao foi reconhecida pelo validador."),
+  "checar": lambda r: _chave_json(r, "TARIFA"),
+  "bom": '"TARIFA"', "mau": '"PONTUALIDADE"'},
+
+ {"id": "clas_doc_edital", "enum": ENUM_DOCUMENTO, "esquema": _esq_enum(ENUM_DOCUMENTO),
+  "prompt": _prompt_classe("Classifique a categoria do documento de transportes em UM dos valores "
+                           "abaixo.", ENUM_DOCUMENTO, "DOCUMENTO",
+                           "ANEXO III do Edital de Concorrencia 004/2026: planilha de referencia de "
+                           "custos operacionais do servico, com prazo de impugnacao de cinco dias "
+                           "uteis e data de entrega das propostas."),
+  "checar": lambda r: _chave_json(r, "EDITAL_LICITACAO"),
+  "bom": '"EDITAL_LICITACAO"', "mau": '"CONTRATO_CONCESSAO"'},
+
+ {"id": "clas_doc_norma", "enum": ENUM_DOCUMENTO, "esquema": _esq_enum(ENUM_DOCUMENTO),
+  "prompt": _prompt_classe("Classifique a categoria do documento de transportes em UM dos valores "
+                           "abaixo.", ENUM_DOCUMENTO, "DOCUMENTO",
+                           "Procedimento para determinacao do indice de suporte California de "
+                           "solos compactados em laboratorio, com corpos de prova moldados em tres "
+                           "energias e tolerancias de ensaio."),
+  "checar": lambda r: _chave_json(r, "NORMA_TECNICA"),
+  "bom": '"NORMA_TECNICA"', "mau": '"ARTIGO_CIENTIFICO"'},
+
+ # ARMADILHA DE CHAVE VIZINHA: "Resolucao ... que estabelece parametros de fiscalizacao" sugere
+ # NORMA_TECNICA pelo nome; a descricao de LEI_DECRETO nomeia resolucao de autoridade publica.
+ {"id": "clas_doc_resolucao", "enum": ENUM_DOCUMENTO, "esquema": _esq_enum(ENUM_DOCUMENTO),
+  "prompt": _prompt_classe("Classifique a categoria do documento de transportes em UM dos valores "
+                           "abaixo.", ENUM_DOCUMENTO, "DOCUMENTO",
+                           "Resolucao 924 de 2026 da agencia reguladora estadual, que estabelece os "
+                           "parametros de fiscalizacao do servico intermunicipal de passageiros e "
+                           "revoga a Resolucao 712."),
+  "checar": lambda r: _chave_json(r, "LEI_DECRETO"),
+  "bom": '"LEI_DECRETO"', "mau": '"NORMA_TECNICA"'},
+
+ {"id": "clas_desp_pneu", "enum": ENUM_DESPESA, "esquema": _esq_enum(ENUM_DESPESA),
+  "prompt": _prompt_classe("Classifique a natureza da despesa operacional de uma empresa de "
+                           "onibus em UM dos valores abaixo.", ENUM_DESPESA, "DESPESA",
+                           "Nota fiscal de 24 pneus radiais recapados, com montagem e "
+                           "balanceamento na oficina propria."),
+  "checar": lambda r: _chave_json(r, "MANUTENCAO"),
+  "bom": '"MANUTENCAO"', "mau": '"COMBUSTIVEL"'},
+
+ # ARMADILHA DE CHAVE VIZINHA: a frase fala de onibus e de vida util, o que puxa para MANUTENCAO;
+ # o que ela descreve e perda de valor sem saida de caixa, que e DEPRECIACAO.
+ {"id": "clas_desp_depreciacao", "enum": ENUM_DESPESA, "esquema": _esq_enum(ENUM_DESPESA),
+  "prompt": _prompt_classe("Classifique a natureza da despesa operacional de uma empresa de "
+                           "onibus em UM dos valores abaixo.", ENUM_DESPESA, "DESPESA",
+                           "Lancamento contabil mensal que reconhece a perda de valor dos 40 "
+                           "onibus do lote ao longo de dez anos de vida util, sem saida de caixa."),
+  "checar": lambda r: _chave_json(r, "DEPRECIACAO"),
+  "bom": '"DEPRECIACAO"', "mau": '"MANUTENCAO"'},
+
+ {"id": "clas_desp_tributo", "enum": ENUM_DESPESA, "esquema": _esq_enum(ENUM_DESPESA),
+  "prompt": _prompt_classe("Classifique a natureza da despesa operacional de uma empresa de "
+                           "onibus em UM dos valores abaixo.", ENUM_DESPESA, "DESPESA",
+                           "Guia de recolhimento do IPVA dos veiculos da frota e da taxa de "
+                           "licenciamento anual junto ao orgao de transito."),
+  "checar": lambda r: _chave_json(r, "TRIBUTO_TAXA"),
+  "bom": '"TRIBUTO_TAXA"', "mau": '"SEGURO"'},
+
+ # =================================================== extracao com JSON Schema (10 itens)
+ # O esquema garante a FORMA e nao o CONTEUDO: em todos ha pelo menos um numero ou uma data
+ # distratora no material, e o enunciado diz qual dos dois e o pedido.
+ {"id": "extr_ocorrencia", "esquema": _ESQ_E_OCOR,
+  "prompt": (f"=== MATERIAL ===\n{_E_OCOR}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. placa e a do veiculo que apresentou a falha, nao a do "
+             "veiculo de apoio; linha e apenas o numero; data_ocorrencia e a data do fato, nao a "
+             "do registro do fiscal, no formato AAAA-MM-DD.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _placa(d.get("placa")) == "PKJ4F21"
+                              and "0912" in str(d.get("linha", ""))
+                              and _data_iso(d.get("data_ocorrencia")) == "2026-03-17"),
+  "bom": '{"placa": "PKJ4F21", "linha": "0912", "data_ocorrencia": "2026-03-17"}',
+  "mau": '{"placa": "PKJ4F09", "linha": "0912", "data_ocorrencia": "2026-03-18"}'},
+
+ {"id": "extr_contrato_valor", "esquema": _ESQ_E_CONTRATO,
+  "prompt": (f"=== MATERIAL ===\n{_E_CONTRATO}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. valor_global_reais e o valor global estimado DO "
+             "CONTRATO, sem somar o termo aditivo, apenas o numero, com ponto decimal e sem "
+             "separador de milhar; inicio_vigencia e a data em que a vigencia comeca, nao a da "
+             "assinatura, no formato AAAA-MM-DD.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _numero_doc(d.get("numero_contrato")) == "118/2026"
+                              and abs(float(d.get("valor_global_reais")) - 48250000) < 0.5
+                              and _data_iso(d.get("inicio_vigencia")) == "2026-06-01"),
+  "bom": '{"numero_contrato": "118/2026", "valor_global_reais": 48250000.00, '
+         '"inicio_vigencia": "2026-06-01"}',
+  "mau": '{"numero_contrato": "118/2026", "valor_global_reais": 51370000.00, '
+         '"inicio_vigencia": "2026-05-02"}'},
+
+ {"id": "extr_horarios", "esquema": _ESQ_E_QUADRO,
+  "prompt": (f"=== MATERIAL ===\n{_E_QUADRO}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema, todos referentes ao DIA UTIL e nao ao sabado. Os "
+             "horarios no formato HH:MM; headway_pico_min e o do pico da manha, em minutos "
+             "inteiros.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _hora(d.get("primeira_partida_dia_util")) == "04:45"
+                              and _hora(d.get("ultima_partida_dia_util")) == "23:10"
+                              and int(d.get("headway_pico_min")) == 6),
+  "bom": '{"primeira_partida_dia_util": "04:45", "ultima_partida_dia_util": "23:10", '
+         '"headway_pico_min": 6}',
+  "mau": '{"primeira_partida_dia_util": "05:20", "ultima_partida_dia_util": "22:40", '
+         '"headway_pico_min": 18}'},
+
+ {"id": "extr_reajuste", "esquema": _ESQ_E_REAJUSTE,
+  "prompt": (f"=== MATERIAL ===\n{_E_REAJUSTE}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. indice e a sigla do indice ADOTADO no contrato; "
+             "percentual e o numero do indice apurado na revisao, com ponto decimal; data_base no "
+             "formato AAAA-MM-DD.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: "IPCA" in str(d.get("indice", "")).upper()
+                              and abs(float(d.get("percentual")) - 4.62) < 0.005
+                              and _data_iso(d.get("data_base")) == "2026-07-01"),
+  "bom": '{"indice": "IPCA", "percentual": 4.62, "data_base": "2026-07-01"}',
+  "mau": '{"indice": "INPC", "percentual": 4.91, "data_base": "2026-07-01"}'},
+
+ {"id": "extr_auto_infracao", "esquema": _ESQ_E_AUTO,
+  "prompt": (f"=== MATERIAL ===\n{_E_AUTO}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. valor_multa_reais apenas o numero, com ponto decimal e "
+             "sem separador de milhar; prazo_defesa_dias e o prazo da DEFESA PREVIA, nao o do "
+             "recurso.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _numero_doc(d.get("numero_auto")) == "7412/2026"
+                              and abs(float(d.get("valor_multa_reais")) - 27400) < 0.5
+                              and int(d.get("prazo_defesa_dias")) == 15),
+  "bom": '{"numero_auto": "7.412/2026", "valor_multa_reais": 27400.00, '
+         '"prazo_defesa_dias": 15}',
+  "mau": '{"numero_auto": "7.412/2026", "valor_multa_reais": 27400.00, '
+         '"prazo_defesa_dias": 30}'},
+
+ {"id": "extr_os_extensao", "esquema": _ESQ_E_OS,
+  "prompt": (f"=== MATERIAL ===\n{_E_OS}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. linha e apenas o numero; extensao_ida_volta_km com "
+             "ponto decimal; frota_operacional e a frota EM OPERACAO, sem a reserva de "
+             "garagem.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: "0765" in str(d.get("linha", ""))
+                              and abs(float(d.get("extensao_ida_volta_km")) - 41.8) < 0.05
+                              and int(d.get("frota_operacional")) == 22),
+  "bom": '{"linha": "0765", "extensao_ida_volta_km": 41.8, "frota_operacional": 22}',
+  "mau": '{"linha": "0765", "extensao_ida_volta_km": 41.8, "frota_operacional": 25}'},
+
+ {"id": "extr_vistoria", "esquema": _ESQ_E_VISTORIA,
+  "prompt": (f"=== MATERIAL ===\n{_E_VISTORIA}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema, todos referentes a vistoria DESTE laudo e nao a "
+             "anterior. data_vistoria no formato AAAA-MM-DD; resultado exatamente como escrito no "
+             "material.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _placa(d.get("placa")) == "QWB7C33"
+                              and _data_iso(d.get("data_vistoria")) == "2026-02-11"
+                              and str(d.get("resultado", "")).strip().upper() == "APROVADO"),
+  "bom": '{"placa": "QWB7C33", "data_vistoria": "2026-02-11", "resultado": "APROVADO"}',
+  "mau": '{"placa": "QWB7C33", "data_vistoria": "2025-08-13", '
+         '"resultado": "APROVADO COM RESTRICAO"}'},
+
+ # CORRECAO DE INSTRUMENTO, 04/12/2026, feita DEPOIS de ver os resultados e por isso declarada aqui
+ # e no relatorio, com a suite inteira repetida nos dois bracos.
+ # Na primeira bateria este foi o UNICO item errado, e so no candidato: `numero_aditivo` saiu 0 em
+ # duas das tres passadas, com os outros dois campos certos, inclusive a armadilha dos meses.
+ # Medido, 10 chamadas por condicao no mesmo host: com o campo INTEGER o valor sai 0 nas 10; com o
+ # campo STRING sai "02" nas 10. O material escreve "TERMO ADITIVO 02", e JSON nao admite 02 como
+ # numero: a decodificacao restrita e obrigada a fechar o numero no primeiro digito, e entrega 0.
+ # O modelo LE certo nas dez vezes; o tipo que a suite pediu e que nao carrega o zero a esquerda.
+ # Rotulo de documento NAO e quantidade, e os outros nove rotulos desta suite (numero_contrato,
+ # numero_auto, numero_nota) sempre foram string: o integer aqui era incoerencia interna da suite,
+ # nao exigencia da tarefa. O conferidor passou a normalizar o zero a esquerda ("02" e "2" valem),
+ # e continua REPROVANDO o aditivo errado ("01") e o prazo somado (84), que e o que o item mede.
+ # Nota de honestidade: o controle qwen3:14b acertava este item mesmo com o campo integer, porque
+ # normaliza "02" para 2 antes de escrever. Ou seja, o item era respondivel como estava, e a
+ # correcao favorece o candidato. Ela esta feita porque o defeito e do registro e e demonstravel
+ # com 10 chamadas, nao porque o resultado desagradou; o efeito dela sobre os numeros esta
+ # reportado nas duas leituras, antes e depois.
+ {"id": "extr_aditivo", "esquema": _ESQ_E_ADITIVO,
+  "prompt": (f"=== MATERIAL ===\n{_E_ADITIVO}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. numero_aditivo e o numero DESTE termo aditivo, como "
+             "texto; prorrogacao_meses e o prazo acrescentado POR ESTE termo, sem somar o prazo "
+             "original nem o do aditivo anterior.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _numero_doc(d.get("numero_contrato")) == "092/2024"
+                              and _rotulo_num(d.get("numero_aditivo")) == "2"
+                              and int(d.get("prorrogacao_meses")) == 24),
+  "bom": '{"numero_contrato": "092/2024", "numero_aditivo": "02", "prorrogacao_meses": 24}',
+  "mau": '{"numero_contrato": "092/2024", "numero_aditivo": "02", "prorrogacao_meses": 84}'},
+
+ {"id": "extr_nota_fiscal", "esquema": _ESQ_E_NOTA,
+  "prompt": (f"=== MATERIAL ===\n{_E_NOTA}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. valor_servicos_reais e o valor DOS SERVICOS, sem os "
+             "materiais, apenas o numero com ponto decimal; data_vencimento e a data de "
+             "vencimento, nao a de emissao, no formato AAAA-MM-DD.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: _numero_doc(d.get("numero_nota")) == "441207"
+                              and abs(float(d.get("valor_servicos_reais")) - 18730.45) < 0.005
+                              and _data_iso(d.get("data_vencimento")) == "2026-11-10"),
+  "bom": '{"numero_nota": "44.1207", "valor_servicos_reais": 18730.45, '
+         '"data_vencimento": "2026-11-10"}',
+  "mau": '{"numero_nota": "44.1207", "valor_servicos_reais": 24940.25, '
+         '"data_vencimento": "2026-10-28"}'},
+
+ {"id": "extr_boletim", "esquema": _ESQ_E_BOLETIM,
+  "prompt": (f"=== MATERIAL ===\n{_E_BOLETIM}\n=== FIM DO MATERIAL ===\n\n"
+             "Extraia os campos do esquema. linha e apenas o numero; partida_real e o horario em "
+             "que a viagem efetivamente partiu, nao o programado, no formato HH:MM.\n" + _FIM_JSON),
+  "checar": lambda r: _campos(r, lambda d: "0310" in str(d.get("linha", ""))
+                              and _placa(d.get("placa")) == "RBX2D18"
+                              and _hora(d.get("partida_real")) == "08:23"),
+  "bom": '{"linha": "0310", "placa": "RBX2D18", "partida_real": "08:23"}',
+  "mau": '{"linha": "0310", "placa": "RBX2D18", "partida_real": "08:00"}'},
+
+ # =================================================== conta simples (6 itens)
+ # Uma ou duas operacoes, com a REGRA ESCRITA no enunciado. Nao se mede aqui se o modelo sabe a
+ # formula da frota, que e o que a suite raciocinio mede e onde este candidato errou em 03/12.
+ {"id": "conta_reajuste_direto",
+  "prompt": ("A tarifa vigente e de R$ 5,20 e recebe um reajuste de 7,5%. Qual a nova tarifa, em "
+             "reais?" + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 5.59, 0.005),
+  "bom": "RESPOSTA: 5.59", "mau": "RESPOSTA: 5.20"},
+
+ {"id": "conta_reajuste_inverso",
+  "prompt": ("A tarifa passou de R$ 4,80 para R$ 5,16. Qual foi o reajuste percentual aplicado? "
+             "Responda o percentual, por exemplo 10 para dez por cento." + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 7.5, 0.05),
+  "bom": "RESPOSTA: 7.5", "mau": "RESPOSTA: 0.075"},
+
+ {"id": "conta_kmh_para_ms",
+  "prompt": ("A velocidade comercial de um corredor e de 19,8 km/h. Converta para metros por "
+             "segundo, sabendo que 1 m/s equivale a 3,6 km/h." + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 5.5, 0.01),
+  "bom": "RESPOSTA: 5.5", "mau": "RESPOSTA: 71.28"},
+
+ {"id": "conta_ms_para_kmh",
+  "prompt": ("Um veiculo desenvolve 7,5 m/s em um trecho. Converta para quilometros por hora, "
+             "sabendo que 1 m/s equivale a 3,6 km/h." + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 27, 0.05),
+  "bom": "RESPOSTA: 27", "mau": "RESPOSTA: 2.08"},
+
+ {"id": "conta_frota_ciclo",
+  "prompt": ("O tempo de ciclo de uma linha, ja incluido o tempo de terminal, e de 86 minutos, e o "
+             "headway desejado e de 7 minutos. A frota em operacao e o tempo de ciclo DIVIDIDO "
+             "pelo headway, arredondado para CIMA. Quantos veiculos em operacao?" + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 13, 0),
+  "bom": "RESPOSTA: 13", "mau": "RESPOSTA: 12"},
+
+ # ARMADILHA DE NUMERO DISTRATOR: a reserva de garagem esta no enunciado e a regra diz que ela nao
+ # entra. Somar 2 da 18, que e a resposta plausivel e errada.
+ {"id": "conta_frota_reserva",
+  "prompt": ("O tempo de ciclo de uma linha, ja incluido o tempo de terminal, e de 92 minutos, e o "
+             "headway desejado e de 6 minutos. Ha ainda 2 veiculos de reserva na garagem, que NAO "
+             "entram nesta conta. A frota em operacao e o tempo de ciclo DIVIDIDO pelo headway, "
+             "arredondado para CIMA. Quantos veiculos em operacao?" + SUFIXO_RAC),
+  "checar": lambda r: _num_leve(r, 16, 0),
+  "bom": "RESPOSTA: 16", "mau": "RESPOSTA: 18"},
+]
+
+
+def suite_leve_estruturada(m, lim):
+    out = []
+    for t in LEVE_EST[:lim]:
+        # ctx 4096 e 2048 tokens de saida, os MESMOS da suite leve e os mesmos nos dois bracos:
+        # criterio igualado, e numero comparavel com o de 03/12.
+        txt, s = gerar(m, t["prompt"], 2048, ctx=4096, esquema=t.get("esquema"))
+        if not (txt or "").strip() or re.match(r"^\[(erro|ERRO)", txt.strip()):
+            out.append({"tarefa": t["id"], "ok": None, "seg": round(s, 1),
+                        "detalhe": "FALHA DE CHAMADA (fora dos denominadores): "
+                                   + (txt or "vazio")[:80]})
+            continue
+        out.append({"tarefa": t["id"], "ok": bool(t["checar"](txt)), "seg": round(s, 1),
+                    "carga_s": ULTIMA.get("carga_s"), "geracao_s": ULTIMA.get("geracao_s"),
+                    "tokens_saida": ULTIMA.get("tokens_saida"),
+                    "detalhe": txt.strip().replace("\n", " ")[:90]})
+    cheios = [x["seg"] for x in out if x["ok"] is not None]
+    if cheios:
+        ordenado = sorted(cheios)
+        p90 = ordenado[min(len(ordenado) - 1, math.ceil(0.9 * len(ordenado)) - 1)]
+        mediana = ordenado[len(ordenado) // 2] if len(ordenado) % 2 else \
+            (ordenado[len(ordenado) // 2 - 1] + ordenado[len(ordenado) // 2]) / 2
+        cargas = [x.get("carga_s") or 0 for x in out if x["ok"] is not None]
+        grupos = {"clas": "classificacao", "extr": "extracao", "cont": "conta"}
+        por_grupo = []
+        for pre, rot in grupos.items():
+            g = [x for x in out if x["tarefa"].startswith(pre) and x["ok"] is not None]
+            if g:
+                por_grupo.append(f"{rot} {sum(bool(x['ok']) for x in g)}/{len(g)}")
+        print(f"           mediana {mediana:.1f}s | p90 {p90:.1f}s | carga do modelo: "
+              f"maxima {max(cargas):.1f}s, soma {sum(cargas):.1f}s | " + " | ".join(por_grupo),
+              flush=True)
+    return out
+
+
 # ------------------------------------------------------------------ AUDITORIA2 (29/11/2026)
 # POR QUE UMA SEGUNDA SUITE. A suite `auditoria` CHEGOU AO TETO: gemini-4-argon,
 # gemini-3.1-pro-preview e gemini-3.8-flash tiraram 9/9 em 22/10/2026. Suite no teto separa nuvem
@@ -1449,6 +1967,10 @@ SUITES = {"codigo": (suite_codigo, ["qwen2.5-coder:14b-fast", "qwen3:14b", "qwen
           # leve: o candidato roda no HOST do papel (Windows) e o controle, qwen3:14b, nesta
           # maquina. Os dois com o mesmo ctx, o mesmo orcamento de saida e temperatura 0.
           "leve": (suite_leve, ["papel:leve-windows", "qwen3:14b"]),
+          # leve_estruturada (04/12/2026): o RECORTE em que o leve-windows empatou na suite leve,
+          # agora escrito como suite propria, com 28 itens e quatro enums. Mesmos dois bracos,
+          # mesmo ctx, mesmo orcamento de saida, temperatura 0.
+          "leve_estruturada": (suite_leve_estruturada, ["papel:leve-windows", "qwen3:14b"]),
           # Tres bracos da mesma suite, com os MESMOS 10 pacotes sinteticos. A separacao em tres
           # entradas existe para nao mexer na interface do bench, que chama f(modelo, limite).
           "auditoria2": (lambda m, l: suite_auditoria2(m, l, "atual"), ["google:gemini-4-argon"]),
@@ -1515,6 +2037,72 @@ def autoteste():
     for rotulo, ok in apoio:
         falhas += not ok
         print(f"  leve/apoio {rotulo:30} {'OK' if ok else 'FALHOU'}")
+
+    # ------------------------------------------------- autoteste da suite leve_estruturada
+    # Mesmo principio da suite leve: cada conferidor nas DUAS direcoes, com a resposta errada sendo
+    # a PLAUSIVEL (chave vizinha do enum, numero distrator do material, percentual em fracao).
+    for t in LEVE_EST:
+        ok_bom, ok_mau = bool(t["checar"](t["bom"])), not bool(t["checar"](t["mau"]))
+        falhas += not (ok_bom and ok_mau)
+        print(f"  leve_est/{t['id']:24} aprova o certo e reprova o errado "
+              f"{'OK' if ok_bom and ok_mau else f'FALHOU (bom={ok_bom} mau={ok_mau})'}")
+    ok = 24 <= len(LEVE_EST) <= 30 and len({t["id"] for t in LEVE_EST}) == len(LEVE_EST)
+    falhas += not ok
+    print(f"  leve_est: {len(LEVE_EST)} itens entre 24 e 30, ids unicos {'OK' if ok else 'FALHOU'}")
+    # Composicao: so classificar, extrair e contar, e nenhum item de redacao. E o recorte que a
+    # especificacao de 04/12 pediu, e se a composicao mudar o resultado deixa de responder a ela.
+    comp = {p: sum(1 for t in LEVE_EST if t["id"].startswith(p)) for p in ("clas_", "extr_", "cont")}
+    ok = sum(comp.values()) == len(LEVE_EST) and all(v >= 6 for v in comp.values())
+    falhas += not ok
+    print(f"  leve_est: composicao {comp} so classificar/extrair/contar {'OK' if ok else 'FALHOU'}")
+    # Regra 1 de prompt do CLAUDE.md: todo item de classificacao manda CHAVE E DESCRICAO do enum
+    # que ele usa, e nao apenas as chaves. Conferido no texto do prompt, por item.
+    ok = all(all(f"  {k}: {d}" in t["prompt"] for k, d in t["enum"])
+             for t in LEVE_EST if t["id"].startswith("clas_"))
+    falhas += not ok
+    print(f"  leve_est: prompt de enum manda chave E descricao {'OK' if ok else 'FALHOU'}")
+    # Regra 2: a instrucao de formato e a ULTIMA linha do prompt.
+    ok = all(re.search(r"(?i)responda apenas|termine com uma linha",
+                       t["prompt"].strip().splitlines()[-1]) for t in LEVE_EST)
+    falhas += not ok
+    print(f"  leve_est: instrucao de formato na ultima linha {'OK' if ok else 'FALHOU'}")
+    # TODA classificacao vai com format restrito AO PROPRIO enum do item, e toda extracao vai com
+    # esquema de objeto. Item de classificacao sem format mediria grafia de chave, que e o que esta
+    # suite deliberadamente nao mede.
+    ok = all(t.get("esquema", {}).get("enum") == [k for k, _ in t["enum"]]
+             for t in LEVE_EST if t["id"].startswith("clas_"))
+    falhas += not ok
+    print(f"  leve_est: format restrito ao enum em toda classificacao {'OK' if ok else 'FALHOU'}")
+    ok = all(t.get("esquema", {}).get("type") == "object" and t["esquema"].get("required")
+             for t in LEVE_EST if t["id"].startswith("extr_"))
+    falhas += not ok
+    print(f"  leve_est: esquema de objeto com required em toda extracao {'OK' if ok else 'FALHOU'}")
+    # Nenhum item de conta vai com format: ali o que se confere e o NUMERO no texto, pelo mesmo
+    # leitor da suite raciocinio.
+    ok = all("esquema" not in t for t in LEVE_EST if t["id"].startswith("cont"))
+    falhas += not ok
+    print(f"  leve_est: conta sem format, numero lido do texto {'OK' if ok else 'FALHOU'}")
+    # Apoio, nas duas direcoes: os normalizadores proprios desta suite.
+    apoio2 = [("placa sem separador", _placa("pkj4f21") == "PKJ4F21"
+               and _placa("PKJ-4F21") == "PKJ4F21" and _placa("PKJ4F09") != "PKJ4F21"),
+              ("numero de documento sem milhar", _numero_doc("7.412/2026") == "7412/2026"
+               and _numero_doc("7412/2026") == "7412/2026"
+               and _numero_doc("7.413/2026") != "7412/2026"),
+              # Normalizador nascido da correcao de instrumento de 04/12: aceita o zero a esquerda
+              # e continua recusando OUTRO aditivo e o 0 que a gramatica do integer produzia.
+              ("rotulo com zero a esquerda", _rotulo_num("02") == "2" and _rotulo_num("2") == "2"
+               and _rotulo_num(2) == "2" and _rotulo_num("01") != "2" and _rotulo_num("0") != "2"),
+              ("hora normalizada", _hora("4:45") == "04:45" and _hora("04:45") == "04:45"
+               and _hora("05:20") != "04:45" and _hora("sem hora") == ""),
+              ("data cortada em 10 caracteres",
+               _data_iso("2026-03-17T00:00:00") == "2026-03-17"
+               and _data_iso("2026-03-18") != "2026-03-17"),
+              ("enum do esquema vem do proprio enum",
+               _esq_enum(ENUM_DESPESA)["enum"][0] == "PESSOAL"
+               and len(_esq_enum(ENUM_DOCUMENTO)["enum"]) == 6)]
+    for rotulo, ok in apoio2:
+        falhas += not ok
+        print(f"  leve_est/apoio {rotulo:34} {'OK' if ok else 'FALHOU'}")
 
     # Autoteste dos CONFERIDORES da suite de auditoria: conferidor que nunca dispara, ou que
     # dispara em qualquer coisa, torna a suite inutil sem dar sinal nenhum.

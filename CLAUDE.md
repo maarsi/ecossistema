@@ -5640,3 +5640,73 @@ cobranca, nao pelo campo novo.
 
 NAO TOCADO de proposito: o papel leve-windows (preservado byte a byte e conferido), bench/, a
 variavel de ambiente do Windows, Norton e Tailscale.
+
+================================================================================
+04/12/2026 - O RECORTE MEDIDO: leve-windows VIRA TITULAR, RESTRITO A TAREFA ESTRUTURADA
+================================================================================
+
+De onde veio: em 03/12 o leve-windows ficou CANDIDATO por 2 itens na suite `leve` de 11 itens, e o
+relatorio daquele dia registrou que, no recorte de classificar, extrair e contar, ele empatava com
+o qwen3:14b em 7 dos 8 itens, mas que esse empate NAO estava medido como suite e que "promover por
+esse recorte exigiria uma suite escrita para ele, com mais itens e tres passadas, nao reinterpretar
+esta". Decisao de Mateus (pop-up, 04/12 ~00h): escrever aquela suite. Feita.
+
+SUITE NOVA `leve_estruturada` (bench/bench.py), 28 itens, material 100% sintetico, gabarito
+conferivel por codigo, autoteste nas duas direcoes em cada item:
+  12 classificacao em enum, em QUATRO enums (ocorrencia operacional, reclamacao de usuario,
+     categoria de documento, natureza de despesa), TODA com `format` restrito ao enum e com chave E
+     descricao no prompt; 10 extracao com JSON Schema (data, valor em reais, placa, linha, horario,
+     numero de contrato, de auto e de nota); 6 conta de uma ou duas operacoes com a FORMULA no
+     enunciado. 4 armadilhas de chave vizinha e distrator numerico em 10 itens.
+  Nao ha resumo, reescrita nem traducao: e so o recorte que a especificacao pediu.
+
+NUMEROS (temperatura 0, ctx 4096, bracos SEQUENCIAIS, 3 passadas, instrumento corrigido)
+  candidato no Windows (0edcdef34593@100.119.22.38:11434): 28/28 | 28/28 | 28/28
+        mediana 2,0 a 2,1 s | p90 8,4 a 8,8 s COM O MODELO QUENTE | 18,8 a 19,9 tokens/s
+        por grupo: classificacao 0,94 s (8 tokens), extracao 2,43 s (42), conta 7,02 s (135)
+  controle qwen3:14b na Ubuntu (bdbd181c33f2), GPU dele em 100% por um lote de video: 28/28 nas tres
+        mediana 0,9 s | p90 2,4 a 2,5 s | 24,4 tokens/s
+
+DECISAO: TITULAR, e SO neste recorte. O critério pre-registrado era (a) ficar a no maximo 1 item do
+qwen3:14b em CADA passada, (b) nenhum erro que mude sentido, (c) p90 abaixo de 15 s: distancia 0 nas
+tres, nenhum erro de nenhum tipo, p90 de 8,4 a 8,8 s. Escopo, regras de uso e ressalvas no campo
+`uso` e no campo `teste` do papel.
+
+CORRECAO DE INSTRUMENTO, declarada porque foi feita DEPOIS de ver os resultados, com a suite inteira
+repetida nos dois bracos (numero de instrumento diferente nao se compara): na primeira bateria o
+candidato fez 28/28, 27/28 e 27/28, e o UNICO erro foi `numero_aditivo` saindo 0 no item
+extr_aditivo. Causa medida com 10 chamadas por condicao: o material escreve "TERMO ADITIVO 02",
+JSON nao admite 02 como numero, e com o campo `integer` o valor sai 0 nas 10, enquanto com o campo
+`string` sai "02" nas 10. O modelo LE certo nas dez; o tipo que eu pedi e que nao carrega o zero.
+Os outros nove rotulos de documento da suite sempre foram string: o integer era incoerencia interna
+do registro. A correcao FAVORECE o candidato e o controle acertava o item mesmo antes, porque
+normaliza 02 para 2; esta feita porque o defeito e do registro e e demonstravel, nao porque o
+resultado desagradou, e as duas leituras estao no relatorio.
+REGRA QUE SAI DISSO, e que vale para todo caminho de producao com `format`: ROTULO DE DOCUMENTO
+("02", "7.412/2026") PEDE CAMPO string, NUNCA integer. Zero a esquerda e numero em decodificacao
+restrita nao convivem, e o resultado nao e recusa, e um numero errado que parece valido.
+
+O QUE ESTA RODADA NAO AUTORIZA DIZER, e que tem de acompanhar qualquer citacao:
+1. SUITE NO TETO: 168 de 168 observacoes certas somando os dois bracos e as tres passadas. Ela
+   mostra que NAO HA DIFERENCA MENSURAVEL entre os dois modelos neste recorte, nao que os dois sao
+   igualmente bons. Suite no teto nao ordena modelo nem mostra ganho de desafiante, e o critério foi
+   satisfeito pela via mais fraca possivel, que e o empate em cima. Mesma situacao das suites
+   embeddings e auditoria.
+2. O item (b) do critério foi atendido A VAZIO: com zero erro nao ha modo de erro medido, e era o
+   modo de erro que (b) existia para vigiar.
+3. As armadilhas nao pegaram nenhum dos dois bracos, logo a suite nao esta calibrada para
+   discriminar. Suite para ordenar este recorte precisa de itens mais duros.
+4. O p90 e COM O MODELO RESIDENTE. Medida complementar de uma passada: a primeira chamada FRIA do
+   item mais lento deu 14,0 s (4,22 s de carga mais 8,88 s de geracao). O corte de 15 s passa no
+   pior caso realista por 1 segundo, nao por tres vezes. Dai a regra de uso: manter keep_alive
+   quando a latencia importar.
+5. TEMPERATURA 0 NAO DEU REPETIBILIDADE neste host: na primeira bateria a passada 1 acertou
+   extr_aditivo e as passadas 2 e 3 erraram, com o mesmo prompt, o mesmo host e os mesmos pesos. Em
+   03/12 as tres passadas tinham sido identicas item por item, e isso levou a escrever que os erros
+   eram deterministicos; com 28 itens e 6 passadas aparece que nao sao. Consequencia de metodo:
+   neste host, UMA passada nao caracteriza o acerto, nem quando a temperatura e 0.
+
+Relatorio em "D:\95 - TEMP\leve_recorte_20261204_RELATORIO.md". Baterias, apuracao, complementos e
+estado das maquinas em /mnt/nvme_lexar/leve_recorte_20261204/logs/.
+NAO TOCADO de proposito: variavel de ambiente do Windows, Norton, Tailscale, argon, suite auditoria
+e suite leve (a de 11 itens segue intacta, como linha de base de 03/12).
