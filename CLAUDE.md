@@ -5339,3 +5339,160 @@ bin/rede_aberta.py a rodar depois da fase 2, para nao disputar a escrita no mesm
   do servidor em argon_mcp.py.antes_assincrono, na mesma pasta da tarefa.
   NAO TOCADO de proposito: bench/, config/papeis.json e a pasta migracao_argon_20261203. A troca do
   titular para o gemini-4-carbon continua pendente da medicao comparativa que roda em paralelo.
+
+================================================================================
+03/12/2026 - MIGRACAO DO gemini-4-argon: O QUE A MEDICAO DISSE, E A PAREDE DE CREDITO
+================================================================================
+
+Tarefa: achar substituto antes de 15/12/2026, quando o Google desliga o gemini-4-argon e passa a
+atender o NOME dele com o gemini-4-carbon, sem erro. Relatorio completo em
+/mnt/nvme_lexar/migracao_argon_20261203/logs/RELATORIO.md e em
+D:\95 - TEMP\migracao_argon_20261203_RELATORIO.md. Dados linha a linha em
+bench/resultados/20261203_migracao_argon.jsonl, tabelas em
+bench/resultados/20261203_migracao_argon_tabelas.txt, diff proposto do papeis.json em
+bench/resultados/20261203_migracao_argon_papeis.json.diff. NADA foi aplicado: papeis.json,
+ARGON_MODELO e o servidor seguem como estavam.
+
+## O QUE EXIGE ACAO SUA HOJE, antes de qualquer leitura de tabela
+
+CREDITO PRE-PAGO DA CONTA DO GOOGLE AI STUDIO ESGOTADO as 20h50m55s de 03/12/2026, no meio desta
+bateria. A API responde `402 RESOURCE_EXHAUSTED` com "Your prepayment credits are depleted".
+Consequencia: o papel auditor-argon esta FORA DO AR AGORA, nao a partir de 15/12, e as quatro
+ferramentas do servidor MCP argon-auditor devolvem 402 ate a recarga em https://ai.studio/projects.
+Enquanto isso vale a regra: registrar no entregavel "auditoria independente nao realizada: creditos
+pre-pagos esgotados" e seguir, porque ausencia de parecer nao e parecer favoravel.
+Esta bateria custou cerca de 43,71 dolares nos tres modelos com preco declarado, e foi ela que
+consumiu o que havia. ERRO MEU, declarado: dimensionei a bateria por tempo e por limite de taxa, e
+nao por orcamento. Eu ja tinha MEDIDO que o carbon gasta de 5 a 7 mil tokens de saida por item e
+mesmo assim nao multipliquei isso por 13 bracos e 117 itens antes de lancar. REGRA NOVA, que vale
+para toda bateria de nuvem: antes de lancar, somar bracos x itens x passadas x tokens medidos na
+sondagem x preco, e comparar com o saldo. Dimensionar por tempo nao protege de parar por dinheiro.
+
+## CONCLUSAO CONSOLIDADA MIGRACAO ARGON (so estes numeros podem ser citados fora)
+
+Desenho: suites `auditoria` (9 itens) e `auditoria2` nos tres modos (atual, `auditoria2l` prosa mais
+lista, `auditoria2e` JSON por esquema, 10 itens cada), temperatura 0, 3 passadas, 1.149 observacoes
+das quais 875 dentro do intervalo valido [19h11, 20h50m54s]. Corte de INTERVALO e nao de inicio
+(licao 2 de 29/11): conferido por programa que dentro dele ha ZERO ocorrencias de 402. Leitura
+CORRIGIDA, que tira do denominador o item vazio E o truncado por teto de saida.
+
+  braco                     pas  acerto   dete   falso pos  t med  p90   %>45s  USD/item
+  gemini-4-argon (base)      3   111/117  60/63    3/54     17,9   28,4   0,0   0,0300
+  gemini-4-argon teto 32768  3   109/117  60/63    5/54     19,1   32,7   1,7   0,0300
+  gemini-4-carbon thinking LOW 3  97/117  63/63   20/54     26,7   41,9   7,7   0,0357
+  gemini-3.8-flash           3   106/116  63/63   10/53     28,7   43,2   7,7   preco n/d
+  gemini-3.8-flash teto 32768 2   72/78   42/42    6/36     26,7   40,7  10,3   preco n/d
+  gemini-4-carbon padrao     1    36/37   15/16    0/21     83,5  122,8  85,1   0,1084
+  gemini-4-carbon teto 32768 1    52/58   30/32    4/26     89,9  153,7  89,7   0,1237
+  gemini-4-neon              2    37/37    8/8     0/29     58,9   76,8  73,4   0,1012
+  gemini-4-neon teto 32768   1    27/29   15/16    1/13     69,5  100,3  82,8   0,1144
+
+  suite doc, 4 itens, 3 passadas: carbon 12/12 em 14,6 s (p90 50,8 s), argon 12/12 em 8,4 s,
+    neon 11/12 em 6,8 s, gemini-3.8-flash 8/8 em 8,0 s (2 passadas). SUITE NO TETO.
+  suite redacao, 4 itens, 3 passadas: carbon 12/12 em 25,5 s, neon 12/12 em 11,5 s,
+    gemini-3.8-flash 7/7 em 9,2 s (2 passadas), argon 9/12 em 6,1 s.
+
+O QUE A MEDICAO SUSTENTA:
+  - O TETO DE SAIDA DE 4.096 DO PAPEL NAO SERVE PARA MODELO DE RACIOCINIO, e este e o achado
+    operacional do dia. Com 4.096 e raciocinio padrao, o carbon devolveu 11 respostas VAZIAS em 37
+    itens (21 truncadas) e o neon 33 vazias em 70 (60 truncadas), porque gastam o orcamento
+    pensando: no carbon, 3.032 tokens pensados contra 416 de resposta. argon_core levanta erro no
+    vazio ("resposta vazia NAO e aprovacao"), logo SEM ACAO ate 15/12 o papel continua pedindo o
+    nome "gemini-4-argon", passa a ser servido pelo carbon e passa a ERRAR em cerca de um de cada
+    tres itens, por teto de saida e nao por falha de modelo nem de chave. Com teto 32.768 OU com
+    thinking_level baixo, o vazio vai a ZERO nos dois modelos. O argon nunca chegou perto: maior
+    consumo dele, 1.875 tokens.
+  - O e-mail do Google diz "32.768 ou mais" para o carbon, e a propria API declara 32.768 como TETO
+    de saida dele. Nao existe folga acima disso neste modelo.
+  - O CARBON NAO CABE NA PONTE COM RACIOCINIO PADRAO: 85,1% a 89,7% dos itens acima de 45 s, p90 de
+    122,8 a 153,7 s, e 100% dos itens acima do corte no modo prosa mais lista. Com thinking_level
+    baixo ele CABE: 7,7% acima do corte, p90 41,9 s, e custa 0,0357 dolar por item, da ordem do
+    argon. A escolha do nivel de raciocinio muda o carbon mais do que o teto de saida muda.
+  - DETECCAO: o argon e o PIOR dos tres bracos com 3 passadas, 60/63 contra 63/63 do carbon_low e
+    63/63 do gemini-3.8-flash. As tres falhas sao o MESMO item, d_capacidade_transposta, que ele
+    erra 3 de 3 como ja errava em 29/11; os outros dois acertam 3 de 3. Tres itens no mesmo ponto,
+    reproduzidos, nao e a diferenca de um item que a casa chama de empate.
+  - FALSO POSITIVO: a ordem se INVERTE. Argon 3/54, gemini-3.8-flash 10/53, carbon_low 20/54.
+  - O MODO IMPORTA MAIS QUE O MODELO, confirmando 29/11: no gemini-3.8-flash o falso positivo cai de
+    8/15 na prosa crua para 2/15 no estruturado e 0/15 na prosa mais lista. Comparar candidatos so
+    no modo atual mediria o pior dos tres modos.
+  - FORMA no modo estruturado: JSON valido e conforme ao esquema 30/30 no argon, no carbon_low e no
+    gemini-3.8-flash. Em NENHUMA observacao de nenhum braco o validador acendeu o alerta de faixa
+    inventada. O neon fez 10/20, e as 10 falhas sao JSON cortado pelo teto, nao forma errada.
+  - O NEON NAO SERVE, e o e-mail o descreve de um jeito que a medicao contradiz: o e-mail diz "mais
+    rapido" e medido ele e dos mais LENTOS (69,5 s, 82,8% acima do corte) e o MAIS CARO por item
+    (0,1144 dolar), porque preco menor por token nao compensa gastar de 6 a 8 mil tokens de saida
+    onde o argon gasta pouco mais de mil.
+  - Pendencia de 22/10 FECHADA: o papel doc-longo-argon, que o registro dizia "NAO MEDIDO na suite
+    doc", foi medido. Passa, e a suite esta no teto.
+
+O QUE A MEDICAO NAO SUSTENTA:
+  - ELA NAO ESCOLHE O TITULAR DO AUDITOR. O criterio 1 aponta para carbon_low e gemini-3.8-flash, o
+    criterio 2 aponta para o argon com folga, e quem desempata e a LEITURA dos pareceres de falso
+    positivo, que ficou bloqueada pelo credito. Pela regra confirmada TRES vezes (c_t0_correto em
+    22/10, dois itens em 29/11), taxa de falso positivo medida contra controle nao verificado mede o
+    autor da suite e nao o auditor. Programas de leitura prontos em ler_pareceres.py e
+    ler_redacao_r2.py, na pasta da tarefa.
+  - ela nao ordena os bracos com 1 ou 2 passadas (carbon padrao, carbon teto 32.768, neon teto
+    32.768, gemini-3.8-flash teto 32.768) nem o neon, cujo denominador na suite 1 caiu a 7 de 27.
+  - ela nao mede o tempo de uma chamada ISOLADA: tudo rodou com SEIS chamadas simultaneas na mesma
+    chave, mantidas por escalonador para a carga nao mudar no meio (se os bracos rapidos terminassem
+    primeiro, a carga cairia de seis para dois nas passadas finais do carbon, que e a mesma classe
+    de erro do item d_comparacao_nao_equalizada da propria suite). Falta o controle de fluxo unico.
+  - ela nao explica o 9/12 do argon em redacao contra o 8/8 de 22/11: mudaram DUAS condicoes ao
+    mesmo tempo (temperatura 0 contra 0,2, 3 passadas contra 2) e o texto gravado foi cortado em 400
+    caracteres enquanto o conferidor roda no texto inteiro.
+
+RESSALVAS OBRIGATORIAS AO CITAR: suites de 9 e 10 itens; 3 passadas nos bracos completos e 1 ou 2
+nos demais; material 100% sintetico; 53 a 54 observacoes de controle nos completos, base estreita
+para taxa de falso positivo; latencia sob carga de seis chamadas simultaneas, sem controle de fluxo
+unico; preco do gemini-3.8-flash nao declarado no e-mail e nao conferido (o Perplexity nao esta
+liberado em sessao claude -p, mesma situacao de 29/11); bateria interrompida por credito, com 274
+das 1.149 linhas descartadas pelo corte.
+
+## NOVO FURO ACHADO NA GUARDA DO BENCH (03/12/2026)
+
+A guarda de 29/11 tira do denominador a resposta VAZIA, corretamente, e NAO cobre a TRUNCADA. Um
+parecer cortado no meio da producao, com 51 tokens de resposta, entra na conta como julgamento
+valido, e num caso contou como ACERTO. Parecer cortado nao e juizo do modelo sobre o item, e fragmento.
+So aparece porque esta rodada gravou `finish_reason`, que o bench descarta. Mesma familia da guarda
+anterior e do "valor ausente nao vira zero". NAO corrigido aqui, de proposito: e producao, outra
+sessao mexia em arquivo vizinho, e correcao de instrumento pede medicao propria. As tabelas desta
+rodada saem na leitura CORRIGIDA, que tira do denominador o vazio E o truncado.
+
+## O QUE O BENCH NAO REGISTRA, E QUE TODA RODADA DE NUVEM DAQUI PARA FRENTE PRECISA
+
+`gerar()` devolve so (texto, segundos) e `argon_core.gerar_texto` devolve tokens_out =
+candidates_token_count, que NAO soma thoughts_token_count. Em modelo que pensa por turno isso
+subestima o custo exatamente onde a conta mudou: no carbon os tokens pensados sao a MAIOR parte da
+saida. Nesta rodada a telemetria saiu de um espiao no metodo generate_content da instancia de
+cliente memorizada por processo, sem escrever nada em bin/, bench/ ou config/ (medir.py na pasta da
+tarefa). Se a medicao de nuvem virar rotina, isso tem de descer para argon_core, com teste.
+
+## PENDENCIA QUE INVALIDA PARTE DA RECOMENDACAO, se nao for resolvida
+
+thinking_level NAO E CONFIGURAVEL pelo caminho de producao: argon_core.gerar_texto nao tem parametro
+de nivel de raciocinio e nao monta thinking_config. Nesta medicao o nivel foi injetado de fora. Logo
+a recomendacao "carbon com thinking_level baixo", que e a unica configuracao do carbon que cabe na
+ponte, NAO E APLICAVEL sem uma mudanca em bin/argon_core.py mais o campo no papel. O diff proposto
+ja traz `"esforco": "low"` no papel auditor-argon, e ele fica SEM EFEITO ate essa mudanca existir.
+
+## LIMITE DA REGRA DE COMMIT ATOMICO DE 29/11, achado ao usa-la (03/12/2026)
+
+A regra nova de 29/11 e `git commit -F mensagem.txt -- <caminho> <caminho>`, porque o `--` com
+caminhos faz o commit usar SO aqueles caminhos a partir da arvore de trabalho, sem janela entre
+`git add` e `git commit` para o commit de outro agente levar arquivo meu.
+
+ELA NAO FUNCIONA PARA ARQUIVO NOVO. `git commit -- <caminho>` aceita apenas caminho que o git JA
+conhece; para arquivo nunca rastreado ele responde "pathspec did not match any file(s) known to
+git" e nao comita nada. Ou seja, a forma que protege o commit so esta disponivel depois que o
+arquivo deixou de ser novo.
+
+O QUE FAZER, e por que ainda e melhor que o jeito antigo:
+  git add <arquivo novo> <arquivo novo> && git commit -F mensagem.txt -- <todos os caminhos>
+no MESMO comando de shell. A janela entre o `add` e o `commit` volta a existir para os arquivos
+novos, e ela e de milissegundos em vez de ser o tempo de pensar a mensagem; e o `commit` com
+pathspec continua garantindo que arquivo de OUTRO agente que esteja no indice nao entre no meu
+commit, que era metade do problema de 29/11. Quem comita arquivo novo em repositorio compartilhado
+sabe que essa metade do risco continua aberta, e o jeito de fecha-la de vez seria um repositorio
+por agente, que nao e o arranjo de hoje.
