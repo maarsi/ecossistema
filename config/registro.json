@@ -1,45 +1,76 @@
 {
-  "gerado_em": "2026-12-04 00:12",
+  "gerado_em": "2026-12-05 14:56",
+  "gpus": [
+    {
+      "indice": 0,
+      "nome": "NVIDIA GeForce RTX 5060 Ti",
+      "pci": "00000000:01:00.0",
+      "vram_mib": 16311,
+      "usada_mib": 10800,
+      "limite_w": 160,
+      "persistencia": "Enabled",
+      "pcie_largura": "x8 (maximo x8)",
+      "driver": "595.99.02"
+    },
+    {
+      "indice": 1,
+      "nome": "NVIDIA GeForce RTX 5060 Ti",
+      "pci": "00000000:04:00.0",
+      "vram_mib": 16311,
+      "usada_mib": 9475,
+      "limite_w": 160,
+      "persistencia": "Enabled",
+      "pcie_largura": "x4 (maximo x16)",
+      "driver": "595.99.02"
+    }
+  ],
   "gpu": {
-    "nome": "NVIDIA GeForce RTX 5060 Ti",
-    "vram_mib": 16311,
-    "usada_mib": 14723
+    "nome": "2x NVIDIA GeForce RTX 5060 Ti",
+    "placas": 2,
+    "vram_mib": 32622,
+    "usada_mib": 20275
   },
   "ollama": [
     {
       "nome": "gemma4:12b",
       "gb": 7.5,
       "cabe_vram": true,
+      "cabe_em_uma_placa": true,
       "num_ctx": null
     },
     {
       "nome": "qwen3:30b-a3b",
       "gb": 17.3,
-      "cabe_vram": false,
+      "cabe_vram": true,
+      "cabe_em_uma_placa": false,
       "num_ctx": null
     },
     {
       "nome": "qwen3:14b",
       "gb": 8.6,
       "cabe_vram": true,
+      "cabe_em_uma_placa": true,
       "num_ctx": null
     },
     {
       "nome": "qwen3-embedding:4b",
       "gb": 2.3,
       "cabe_vram": true,
+      "cabe_em_uma_placa": true,
       "num_ctx": null
     },
     {
       "nome": "qwen2.5vl:7b",
       "gb": 5.6,
       "cabe_vram": true,
+      "cabe_em_uma_placa": true,
       "num_ctx": null
     },
     {
       "nome": "qwen2.5-coder:14b-fast",
       "gb": 8.4,
       "cabe_vram": true,
+      "cabe_em_uma_placa": true,
       "num_ctx": "8192"
     }
   ],
@@ -215,7 +246,7 @@
     "perplexica-search-engine-ai-master-vane-1"
   ],
   "discos_livres_gb": {
-    "/mnt/nvme_lexar": 650,
+    "/mnt/nvme_lexar": 639,
     "/media/mateus/DADOS_01": 1834,
     "/": 408
   },
@@ -287,8 +318,8 @@
       "modelo": "qwen3:4b-instruct-2507-q4_K_M",
       "ctx_max": 8192,
       "max_tokens": 1024,
-      "uso": "CANDIDATO, NAO titular. Tarefa PEQUENA (classificar texto curto, extrair campo, conta de uma linha, resumo curto, reescrita, traducao curta) quando a GPU da Ubuntu estiver ocupada. Roda na GTX 1650 de 4 GB da maquina Windows, pelo IP do Tailscale. NAO substitui os papeis da Ubuntu. Host fora do ar RECUSA com mensagem nomeando as causas, nao cai para outro modelo. REGRA DE USO MEDIDA: classificacao em enum SEMPRE com format (esquema), porque em texto livre ele erra a grafia da chave",
-      "teste": "03/12/2026, suite leve nova (bench/bench.py --suite leve; 11 itens de tarefa pequena com gabarito conferivel por codigo), temperatura 0, ctx 4096, 2048 tokens de saida, bracos SEQUENCIAIS, 3 passadas: 9/11, 9/11 e 9/11, mediana 2,9 s e p90 5,8 s de GERACAO, com a carga do modelo medida em separado (4,2 a 6,5 s) e ritmo mediano de 20,7 tokens/s. Controle na Ubuntu, qwen3:14b (papel doc, digest bdbd181c33f2): 11/11 nas tres passadas, mediana 1,5 s e p90 3,9 s, com a GPU da Ubuntu em 100% de uso por um lote de video durante toda a bateria. NAO PROMOVIDO: o critério da especificacao era ficar a no maximo 1 item do qwen3:14b na suite leve e p90 abaixo de 15 s; o p90 passou com folga e o acerto ficou 2 itens atras, entao continua CANDIDATO. Os 2 itens perdidos, iguais nas tres passadas: (a) clas_tarifa, em que respondeu TARFA, ou seja, acertou a categoria e errou a GRAFIA da chave, e o mesmo enum com format saiu 3/3 numa medicao complementar de uma passada, o que justifica a regra de uso acima; (b) traducao_tecnica, em que traduziu 'average commercial speed' como 'velocidade media dos veiculos comerciais', trocando o sentido para veiculo de carga, enquanto o qwen3:14b escreveu 'velocidade media comercial'. OUTRAS SUITES, mesmas 3 passadas: raciocinio 4/8 nas tres (mediana 33,5 s, p90 519 a 550 s; errou frota, bpr, little e valor_tempo, que sao justamente as contas de engenharia de transportes), e doc 4/4 nas tres (mediana 72,2 a 72,7 s, p90 ~204 s; o prompt de 11.159 tokens CABE no ctx 16.384 pedido pela suite, conferido por prompt_eval_count nos dois lados, entao o 4/4 nao e artefato de truncamento). LEITURA: serve para tarefa pequena com formato restrito, nao serve para conta de transportes nem substitui o papel doc, e os 72 s por pergunta de documento desaconselham usa-lo nisso fora de emergencia. RESSALVAS: suite de 11 itens e base estreita; o controle rodou com a GPU dele disputada por um lote, logo a latencia do controle e pior que a dele ocioso, nao melhor; e a comparacao com o qwen3:4b raciocinador (digest 359d7dd4bcda, 8/11 em UMA passada, mediana 35,1 s, p90 143,6 s, carga de 64,3 s, sem devolver resumo nem reescrita porque gastou os 2.048 tokens pensando em ingles) levou a remocao daquele modelo do Windows em 03/12/2026, por DELETE /api/delete. [pesos: digest 0edcdef34593 no host http://100.119.22.38:11434, Ollama 0.40.19; digest de OUTRA maquina, por isso o host faz parte da identidade]"
+      "uso": "TITULAR, com escopo RESTRITO a TAREFA LEVE ESTRUTURADA, e so a ela: (1) classificar em enum, SEMPRE com format restrito ao enum e com chave E descricao no prompt; (2) extrair campos para JSON com esquema, com a semantica de cada campo escrita no prompt; (3) conta aritmetica de uma ou duas operacoes com a REGRA ESCRITA no enunciado (reajuste percentual, conversao de unidade, divisao com arredondamento declarado). Roda na GTX 1650 de 4 GB da maquina Windows, pelo IP do Tailscale. FORA desse recorte NAO e titular: NAO usar para conta de engenharia de transportes que exija saber a formula (4/8 na suite raciocinio, errando frota, BPR, Little e valor do tempo), NAO usar para traducao tecnica sem revisao (o erro dele e fluente e plausivel), NAO usar para documento salvo emergencia (4/4 na suite doc, mas a 72 s por pergunta), e NAO usar para redacao como substituto dos papeis da Ubuntu. ROTULO DE DOCUMENTO ('02', '7.412/2026') PEDE CAMPO string, NUNCA integer: medido em 04/12, com o campo integer o valor sai 0 nas 10 chamadas, porque JSON nao admite 02 e a decodificacao restrita fecha o numero no primeiro digito; com string sai '02' nas 10. MANTER O MODELO RESIDENTE (keep_alive) quando a latencia importar: a primeira chamada depois de ocioso paga 4,2 s de carga. Host fora do ar RECUSA com mensagem nomeando as causas, nao cai para outro modelo.",
+      "teste": "04/12/2026, suite leve_estruturada (bench/bench.py --suite leve_estruturada; 28 itens, material 100% sintetico, gabarito conferivel por codigo, sem modelo julgando modelo): 12 de classificacao em enum com format, em QUATRO enums diferentes (ocorrencia operacional, reclamacao de usuario, categoria de documento, natureza de despesa), 10 de extracao com JSON Schema (datas, valores em reais, placas, linhas, horarios, numero de contrato, de auto e de nota) e 6 de conta simples (reajuste percentual direto e inverso, km/h para m/s e volta, frota = ciclo/headway arredondada para cima, com a formula no enunciado). Temperatura 0, ctx 4096, 2048 tokens de saida, bracos SEQUENCIAIS, 3 passadas. RESULTADO: 28/28 nas TRES passadas, contra 28/28 do controle qwen3:14b (papel doc, digest bdbd181c33f2) nas tres, com a GPU da Ubuntu em 100% por um lote de video durante toda a bateria. Latencia do candidato com o modelo RESIDENTE: mediana 2,0 a 2,1 s e p90 8,4 a 8,8 s, 18,8 a 19,9 tokens/s; por grupo, classificacao 0,94 s de media (8 tokens de saida), extracao 2,43 s (42 tokens) e conta 7,02 s (135 tokens, porque ele escreve a conta antes de responder). Controle: mediana 0,9 s, p90 2,4 a 2,5 s, 24,4 tokens/s. CRITERIO PRE-REGISTRADO, fixado antes de qualquer resultado: (a) acerto a no maximo 1 item do qwen3:14b em cada passada, (b) nenhum erro que mude sentido, (c) p90 abaixo de 15 s. ATENDIDO nos tres: distancia 0 nas tres passadas, nenhum erro de nenhum tipo para classificar, e p90 de 8,4 a 8,8 s. POR ISSO TITULAR, e SO neste recorte. CORRECAO DE INSTRUMENTO, declarada porque foi feita DEPOIS de ver os resultados, com a suite inteira repetida nos dois bracos: na primeira bateria o candidato fez 28/28, 27/28 e 27/28, e o unico erro foi o campo numero_aditivo saindo 0 no item extr_aditivo. Causa medida com 10 chamadas por condicao: o material escreve 'TERMO ADITIVO 02', JSON nao admite 02 como numero, e com o campo integer o valor sai 0 nas 10 enquanto com o campo string sai '02' nas 10. O campo virou string e o conferidor passou a normalizar o zero a esquerda, continuando a reprovar o aditivo errado e o prazo somado. A correcao FAVORECE o candidato, e o controle acertava o item mesmo antes porque normaliza 02 para 2: ela esta feita porque os outros nove rotulos de documento da suite sempre foram string e o integer era incoerencia interna do registro, nao exigencia da tarefa. As duas leituras estao no relatorio. RESSALVAS OBRIGATORIAS AO CITAR: (1) SUITE NO TETO, 168 de 168 observacoes certas somando os dois bracos e as tres passadas. Ela mostra que NAO HA DIFERENCA MENSURAVEL entre os dois modelos neste recorte, e nao que os dois sao igualmente bons: suite no teto nao ordena modelo e nao mostraria ganho de um desafiante. O criterio foi satisfeito pela via mais fraca possivel, que e o empate em cima. (2) O item (b) do criterio foi atendido A VAZIO: com zero erro nao ha modo de erro medido, e era justamente o modo de erro que (b) existia para vigiar. (3) As 4 armadilhas de chave vizinha e os distratores numericos nao pegaram NENHUM dos dois bracos, logo a suite nao esta calibrada para discriminar. (4) O p90 de 8,4 a 8,8 s e com o modelo QUENTE: medida complementar de uma passada deu 14,0 s na primeira chamada FRIA do item mais lento (4,22 s de carga mais 8,88 s de geracao), ou seja, o criterio de 15 s passa no pior caso realista por 1 segundo, nao por tres vezes. (5) temperatura 0 NAO deu repetibilidade: na primeira bateria a passada 1 acertou extr_aditivo e as passadas 2 e 3 erraram, com o mesmo prompt, o mesmo host e os mesmos pesos. (6) 28 itens de material sintetico curto (ate ~250 tokens de insumo) e base estreita, e nada aqui autoriza afirmacao sobre prosa, documento longo ou raciocinio de varias etapas. [pesos: digest 0edcdef34593 no host http://100.119.22.38:11434, Ollama 0.40.19; digest de OUTRA maquina, por isso o host faz parte da identidade. Controle: qwen3:14b bdbd181c33f2 na Ubuntu, Ollama 0.40.19.] MEDICAO ANTERIOR, de 03/12/2026, que segue valendo para o que ela mediu: suite leve de 11 itens, 9/11 nas tres passadas contra 11/11 do qwen3:14b, mediana 2,9 s e p90 5,8 s; NAO PROMOVIDO naquele dia porque o criterio era ficar a no maximo 1 item e ele ficou 2 atras, perdendo clas_tarifa (respondeu TARFA, categoria certa e grafia errada, em texto livre e sem format) e traducao_tecnica (traduziu 'average commercial speed' como 'velocidade media dos veiculos comerciais', trocando o sentido para veiculo de carga). Os dois itens perdidos la estao FORA do recorte em que ele agora e titular: um porque este recorte exige format, o outro porque traducao nao esta nele. Outras suites, mesmas 3 passadas: raciocinio 4/8 e doc 4/4 a 72 s por pergunta. O qwen3:4b raciocinador foi removido do Windows em 03/12 por DELETE /api/delete (digest 359d7dd4bcda anotado para o caso de re-baixar)."
     },
     "visao": {
       "onde": "local",
