@@ -152,6 +152,13 @@ preenchimento (0,469 contra 0,167), diagrama de fluxo (0,186 contra 0,085) e a p
 do defeito de 1 bit. ONDE PERDE FEIO: Diario Oficial em 5 colunas (0,515 contra 0,908) e desenho de
 engenharia (189 caracteres; quem resolve o desenho e o --force-ocr do Tesseract, nao ele).
 
+- Reordenador (07/12): o nemotron-3.5-rerank-1b EMPATOU com o 8b e NAO foi adotado (secao
+  "nemotron-3.5-rerank-1b CONTRA O 8b"). O que decidiria de verdade: rodada de julgamento cego de
+  cerca de 100 trechos sobre o top 5 dos dois modelos no regime de PRODUCAO (40 candidatos), porque
+  o braco do pipeline saiu com 54 de 65 posicoes sem nota e nessa condicao o nDCG nao discrimina.
+  Se o 8b for aposentado, a troca e uma linha em bench/nv_api.py MAIS a recalibracao do limite de
+  amplitude de 1,0, que com o 1b dispararia em 100% das consultas.
+
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)
 
@@ -5817,3 +5824,77 @@ com src de host deu Accept falso, porque o dono tambem e dono da Ubuntu e do Win
 maquina se confere por conexao real, nunca pelo teste da ACL.
 MANUTENCAO: a regra usa IPs. Maquina recadastrada no Tailscale muda de IP e a regra tem de ser
 atualizada; sintoma tipico: "leve-windows indisponivel" com o Windows ligado.
+
+================================================================================
+06-07/12/2026 - nemotron-3.5-rerank-1b CONTRA O 8b: EMPATE, E POR ISSO NAO ENTRA
+================================================================================
+Pedido do Mateus em 06/12 (o 1b tinha saido 5 dias antes em build.nvidia.com). Relatorio em
+D:\95 - TEMP\rerank1b_20261206_RELATORIO.md; material e 156 medicoes em
+/mnt/nvme_lexar/rerank1b_20261206/; linhas em bench/resultados/20261206_rerank_1b_x_8b.jsonl.
+
+DECISAO: o padrao FICA em nvidia/nemotron-3.5-rerank-8b. Nada mudou em bin/, bench/ ou config/.
+
+ID CONFIRMADO: `nvidia/nemotron-3.5-rerank-1b` responde 200 em
+ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking com a chave da casa, mesmo
+formato de corpo do 8b e mesmos 40 candidatos por lote. `-1b-v2` e `llama-nemotron-rerank-1b`: 404.
+O 8b entrou como BRACO DE CONTROLE e deu 200, o que separa "id errado" de "endpoint fora do ar".
+NAO HA CATALOGO DE RERANK: /v1/models do integrate lista 32 modelos e nenhum de rerank;
+ai.api.nvidia.com/v1/models e .../retrieval/nvidia/models dao 404. Id de rerank se confirma pelo
+proprio endpoint, e isso vale para a proxima vez que alguem for procurar modelo novo de recuperacao.
+
+DESENHO, e a parte que importa copiar em comparacao futura: os dois modelos receberam EXATAMENTE os
+mesmos candidatos, e a logica de reordenacao foi a DE PRODUCAO. O instrumento (rr.py) troca o
+cliente HTTP dentro do nv_api num bloco `with` e deixa pesquisa_problema.reordenar intacto, entao a
+bisseccao do 422, a chamada final com sobreviventes e a conta de amplitude nao foram reescritas. As
+definicoes de nDCG tambem nao: o logs/medir.py de 29/11 foi IMPORTADO, nao copiado.
+  Braco A = os 99 trechos do julgamento cego de 29/11 (5 a 9 por pergunta), TODOS com nota.
+  Braco B = os 40 candidatos do pipeline v2, recompostos das subconsultas registradas em
+    bracoD2.jsonl, porque a decomposicao NAO e deterministica e rodar o pipeline por modelo mediria
+    a decomposicao. Recomposicao conferida: bate em 13 de 13 (uniao, mantidos, reordenados e as 8
+    primeiras chaves da ordem local), e o 8b de hoje reproduziu o top 5 do D2 de 29/11 em 13 de 13.
+
+RESULTADO (13 perguntas, UM juiz, 3 passadas, nDCG@5 com ganho exponencial)
+  braco A: 8b 0,436  1b 0,449  (local de 29/11 0,346; reordenador de 29/11 0,441)
+           diferenca 1b-8b +0,0125, IC95 por reamostragem emparelhada [-0,0196, +0,0489]
+  braco B: 8b 0,206  1b 0,202  (ordem local sem reordenador 0,042)
+           diferenca -0,0038, IC95 [-0,0635, +0,0522]
+  Os dois intervalos cobrem o zero: EMPATE dentro do ruido desta bateria.
+  LATENCIA por consulta (mediana / p90): braco A 8b 0,480/0,512 contra 1b 0,510/0,530; braco B 8b
+  0,920/0,962 contra 1b 0,880/0,972. O sinal TROCA DE LADO com o tamanho do lote: com 5 a 9
+  passagens o 1b perde em 35 de 39 pares emparelhados, com 40 passagens ganha em 32 de 39. As duas
+  diferencas sao de dezenas de milissegundos, os dois IC95 cobrem zero, e no p90 o 1b e igual ou
+  PIOR nos dois bracos. Logo "mais rapido" nao se sustenta, e a regra de troca pedia empate MAIS
+  velocidade.
+
+O ARGUMENTO QUE DECIDIU, e que nao estava na especificacao: o 1b quase nao DISCRIMINA. Amplitude
+mediana dos logits: 8b 0,405 (braco A) e 0,998 (braco B); 1b 0,094 e 0,215, isto e 4 a 5 vezes
+menor. A producao avisa "amplitude BAIXA: ordem pouco discriminada" abaixo de 1,0, e com o 1b esse
+aviso apareceria em 39 de 39 medicoes de cada braco, ou seja em 100% das consultas. Aviso que
+dispara sempre deixa de ser aviso. Ressalva honesta: escala comprimida NAO e ordem errada. As duas
+ordens concordam bastante (top 1 igual em 7/13 no braco A e 9/13 no B; 4,5 de 5 e 3,5 de 5 em comum
+no top 5; tau de Kendall mediano 0,62 e 0,69). O 1b ordena quase tao bem, so nao sabe dizer o quanto
+confia.
+
+CORRECAO DE MEIO REGISTRO DE 29/11 ("busca local e rerank sao DETERMINISTICOS nas 3 passadas"):
+isso vale para a ORDEM e nao para o LOGIT. Em 3 passadas sobre entrada identica, a ordem saiu igual
+em 13/13 nos dois modelos e nos dois bracos; mas o logit do 8b varia em 2 de 13 perguntas por braco,
+ate 0,0009 (q12 do braco B: amplitude 0,8546 / 0,8546 / 0,8545 hoje, contra 0,8545 em 29/11). O
+logit do 1b nao varia (desvio zero). Pratica: amplitude do 8b se cita com 3 casas; comparacao de
+amplitude na quarta casa e comparacao de ruido do provedor.
+
+ORCAMENTO: 156 chamadas, estimadas ANTES em logs/estimativa_AB.json, no maximo 30 por minuto
+somando os dois modelos (limite gratuito 40 por minuto POR modelo). Nenhum 429. NENHUM 422 em 156
+chamadas, entao a bisseccao nao foi exercitada e esta rodada nao diz nada novo sobre o filtro de
+conteudo da NVIDIA.
+
+O QUE O RESULTADO NAO SUSTENTA: nao sustenta conclusao de qualidade no regime de producao. O braco B
+saiu com 54 de 65 posicoes do top 5 SEM nota, porque o pipeline de dois niveis traz paginas que
+nunca entraram em planilha, e trecho sem nota conta ZERO para os dois modelos igualmente. Nessa
+condicao o nDCG daquele braco e feito de zeros e nao discrimina reordenador. O que o braco B prova
+e so que os dois aceitam 40 candidatos sem falhar e quanto custam de tempo.
+
+LICAO DE PROCESSO (erro meu, 06/12 21h32): a sessao claude -p terminou o turno com a bateria em
+SEGUNDO PLANO e foi encerrada no meio, com o braco A em 61 de 78 linhas e o B nao iniciado. Bateria
+roda em primeiro plano, ou em laco acompanhado dentro do mesmo turno. Na retomada os dois bracos
+foram refeitos inteiros (155 s cada), para o registro ser de uma bateria so e nao de duas metades
+costuradas.
