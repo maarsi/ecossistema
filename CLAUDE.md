@@ -70,6 +70,10 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 7. "Tem texto" nao e "tem texto legivel". Espera por maquina remota tem prazo e teste de alcance.
 8. Decisao que fecha pendencia entra neste registro no mesmo dia.
 9. Script para Mateus rodar no Windows grava log legivel pela Ubuntu.
+10. Recurso que o gerenciador diz ter liberado nao esta livre: conferir no sistema, nao na lista do
+    proprio gerenciador. Medido em 07/12/2026: com o `/api/ps` do Ollama VAZIO, um `llama-server` de
+    9.620 MiB ainda segurava a placa por segundos, e o modelo seguinte carregou repartido e mediu
+    metade do ritmo. Quem decide e `nvidia-smi` por processo.
 
 ## 6. Onde estao as coisas
 - Acervo 40 - REFERENCIAS: busca pela ferramenta MCP consultar_acervo_referencias (22 colecoes ref40_<subarea>);
@@ -84,10 +88,17 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 - Grok: suite de auditoria colada a mao antes de qualquer oficio.
 - Manuais de software (ex.: IBM SPSS) misturados as colecoes do acervo: separar em colecao propria.
 - cuOpt: migrar do servidor HTTP legado antes da 26.12 (lembrete agendado para 01/12).
-- bench.py mede com `think:false` e os papeis rodam SEM esse campo (bin/llm.py linha 470): condicao
-  diferente da de uso, e obedecida por uns modelos e ignorada por outros. Proposta aberta de 07/12:
-  campo `pensar` no papel, repassado ao chamar_local. Enquanto nao houver, toda bateria local declara a
-  condicao e, quando ela muda o resultado, mede as duas. Ver o bloco de 06 e 07/12/2026.
+- bench.py mede com `think:false` e os papeis rodavam SEM esse campo: condicao diferente da de uso, e
+  obedecida por uns modelos e ignorada por outros. RESOLVIDO EM PARTE em 07/12/2026: existe o campo
+  `pensar` por papel em config/papeis.json, repassado ao chamar_local; papel sem o campo nao mudou nada
+  (prova em testes_pensar.py). O bench.py NAO foi tocado, de proposito, para nao invalidar a serie
+  historica: logo toda bateria local continua declarando a condicao e, quando ela muda o resultado, mede
+  as duas. Ver os blocos de 06 e de 07/12/2026.
+- Temperatura nao e configuravel por papel (07/12/2026): o padrao da linha de comando do llm.py e 0,2 e
+  as suites medem a 0, ou seja a condicao que decide titular nao esta fixada na configuracao. Isto
+  importa em codigo: o novo titular do papel `codigo` faz 6/6 a temperatura 0 nas 3 passadas e, a 0,2,
+  6/6 em 7 de 9 passadas. Proposta: campo `temperatura` no papel, do mesmo formato do `pensar`. Decisao
+  de Mateus; nao aplicada, porque so o campo `pensar` foi autorizado.
 - Cinco modelos novos ficaram instalados (84 GB, com 526 GB livres): gpt-oss:20b e gemma4:31b ganharam
   suite, nemotron-3.5-lightning:30b-a3b e nemotron-3.5-bolt:74b-a9b ganharam em uma condicao so, e
   nemotron-3.5-bolt:e4b espera a RTX 3060 do Windows. Remover algum e decisao de Mateus.
@@ -165,6 +176,33 @@ engenharia (189 caracteres; quem resolve o desenho e o --force-ocr do Tesseract,
   o braco do pipeline saiu com 54 de 65 posicoes sem nota e nessa condicao o nDCG nao discrimina.
   Se o 8b for aposentado, a troca e uma linha em bench/nv_api.py MAIS a recalibracao do limite de
   amplitude de 1,0, que com o 1b dispararia em 100% das consultas.
+
+## codigo_gptoss_20261207: o campo `pensar` no papel, e o papel codigo medido pelo gateway
+O CAMPO: `pensar` (true ou false) e opcional por papel em config/papeis.json e vai ao Ollama como
+`think`. Papel que NAO declara o campo continua chamando sem ele, e a prova nao e leitura de codigo:
+`testes_pensar.py` carrega a versao ANTERIOR e a nova de bin/llm.py do disco, substitui o
+`requests.post` e compara o corpo da requisicao dos SETE papeis locais, campo por campo. Identico nos
+sete. O campo e RECUSADO em papel de nuvem e com valor nao booleano, em vez de ignorado em silencio,
+porque ignorar condicao de raciocinio em silencio e o defeito que ele nasceu para fechar.
+A MEDICAO: suite codigo pelo CAMINHO DE PRODUCAO (`llm.executar_local` com o cfg do papel, ctx 16384
+e 2048 tokens de saida), nao pelo bench, com os itens e o conferidor do bench importados. 3 passadas
+por braco, temperatura 0, placas livres, controle do titular na MESMA janela e repetido no fim.
+gpt-oss:20b com pensar=false 6/6 nas tres, p90 9,3 s; titular qwen2.5-coder:14b-fast 5/6 nas tres,
+errando sempre `gtfs_headway`, p90 7,5 s. Os quatro itens do criterio de Mateus atendidos (p90 24%
+pior, limite 50%). TITULAR TROCADO. O mesmo gpt-oss SEM o campo tambem faz 6/6, a p90 11,2 s: o campo
+compra latencia, nao acerto. O titular COM pensar=false deu identico a ele mesmo sem o campo, que e o
+controle de que o efeito e do modelo e nao do instrumento.
+O QUE A TROCA CUSTOU, e esta no campo uso do papel: o Ollama 0.40.19 REPARTE o gpt-oss entre as duas
+placas mesmo cabendo em uma, e com ele residente rodar o papel doc ao mesmo tempo passa a ser
+PREJUIZO (72,3 contra 136,1 tok/s em fila), onde com o titular anterior era ganho de 2,0 vezes.
+RESSALVA PRINCIPAL: a 0,2, que e o padrao da linha de comando, o novo titular fez 6/6 em 7 de 9
+passadas e perdeu item em 2, inclusive um que o anterior nunca perde. Para codigo que vai direto para
+execucao, passar `--temperatura 0`. Pendencia de campo `temperatura` no papel, na secao 7.
+DOIS DEFEITOS DE INSTRUMENTO achados aqui: (1) `/api/ps` vazio nao e placa livre, virou a regra 10 da
+secao 5; (2) a primeira tentativa de medir dois papeis juntos pegou outra sessao rodando no mesmo
+Ollama das 10h38 as 10h48 e foi DESCARTADA, nao corrigida a mao. Nenhuma passada da suite caiu nessa
+janela, conferido pid por pid na telemetria. Relatorio em
+/media/mateus/DADOS_01/95 - TEMP/codigo_gptoss_20261207_RELATORIO.md.
 
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)

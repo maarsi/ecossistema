@@ -459,7 +459,19 @@ def dividir(texto, orcamento):
 def executar_local(cfg, instrucao, conteudo, max_tokens, temperatura, papel=""):
     """Contexto FIXO no ctx_max do papel (evita recarga do modelo a cada chamada).
     Recusa (None) se a estimativa pessimista nao couber: nunca envia prompt que possa ser truncado.
-    papel: nome, so para a mensagem de recusa de host remoto."""
+    papel: nome, so para a mensagem de recusa de host remoto.
+
+    CAMPO `pensar` DO PAPEL (07/12/2026). Opcional, booleano, por papel em config/papeis.json.
+    Papel que NAO declara o campo segue com pensar=None, e com isso o campo `think` NAO vai na
+    requisicao ao Ollama: e exatamente a chamada de antes, byte por byte. Papel que declara
+    "pensar": false manda `think: false` e desliga o raciocinio de quem tem um.
+
+    Por que o campo existe, e e medicao e nao preferencia: ate hoje a bateria bench/bench.py
+    mandava `think: false` em toda chamada local e os papeis rodavam SEM o campo, ou seja a suite
+    media numa condicao que nao era a de uso (bloco de 06 e 07/12/2026 do CLAUDE.md). Com o campo
+    no papel, a condicao de uso passa a ser ESCOLHIVEL e DECLARADA junto do modelo que ela mede.
+    O campo nao e neutro de um modelo para o outro: medido em 07/12, `think: false` e OBEDECIDO
+    por qwen3:14b, gemma4:31b e os nemotron-bolt, e IGNORADO por qwen3:30b-a3b e gpt-oss:20b."""
     prompt = montar_prompt(instrucao, conteudo)
     est = estimar_tokens(prompt)
     ctx = cfg["ctx_max"]
@@ -468,6 +480,7 @@ def executar_local(cfg, instrucao, conteudo, max_tokens, temperatura, papel=""):
     host = host_do_papel(cfg)
     t = time.time()
     resp, tin, tout = chamar_local(cfg["modelo"], prompt, ctx, max_tokens, temperatura,
+                                   pensar=cfg.get("pensar"),
                                    host=None if host == OLLAMA else host)
     return {"texto": resp, "tin": tin, "tout": tout, "ctx": ctx, "seg": time.time() - t}, est
 
@@ -522,6 +535,18 @@ def main():
         cfg = PAPEIS[a.papel]
     if cfg.get("embeddings"):
         sys.exit(f"ERRO: '{a.papel}' e papel de embeddings (vetores), nao gera texto.")
+    if "pensar" in cfg:
+        # O campo so tem efeito no Ollama (chamar_local). Declarado num papel de nuvem ele seria
+        # IGNORADO EM SILENCIO, e condicao de raciocinio ignorada em silencio e justamente o
+        # defeito que este campo nasceu para corrigir: por isso recusa em vez de ignorar. Esforco
+        # de raciocinio de nuvem tem campo proprio e outro nome, que e `esforco`.
+        if cfg["onde"] != "local":
+            sys.exit(f"ERRO: o papel '{a.papel}' declara 'pensar' e nao e papel local. O campo "
+                     f"vale para o Ollama; em papel de nuvem use 'esforco'.")
+        if not isinstance(cfg["pensar"], bool):
+            sys.exit(f"ERRO: 'pensar' do papel '{a.papel}' e {type(cfg['pensar']).__name__}, "
+                     f"e tem de ser true ou false em JSON. Valor nao booleano viraria bool() em "
+                     f"silencio e a condicao medida nao seria a declarada.")
     max_tokens = a.max_tokens or cfg.get("max_tokens", 2048)
     if a.imagem:
         # A capacidade de ler imagem e declarada NO PAPEL, e papel so muda por medicao. Nao ha
@@ -638,7 +663,12 @@ def main():
 
     if not a.manter_raciocinio:
         texto = limpar_raciocinio(texto)
-    stats = f"[llm] papel={a.papel} modelo={cfg['modelo']} modo={modo} tokens_in={tin} tokens_out={tout} t={time.time()-t0:.1f}s"
+    # `pensar` sai nas estatisticas SO quando o papel declara o campo: a linha de quem nao declara
+    # continua identica a de antes, e quem declara passa a registrar a condicao de raciocinio
+    # junto do numero, que e a falha de instrumento que o campo existe para fechar.
+    cond = f" pensar={str(cfg['pensar']).lower()}" if "pensar" in cfg else ""
+    stats = (f"[llm] papel={a.papel} modelo={cfg['modelo']}{cond} modo={modo} "
+             f"tokens_in={tin} tokens_out={tout} t={time.time()-t0:.1f}s")
     if a.saida:
         Path(a.saida).write_text(texto, encoding="utf-8")
         print(f"{stats} -> {a.saida} ({len(texto)} caracteres)")
