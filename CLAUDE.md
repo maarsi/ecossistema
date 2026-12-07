@@ -23,7 +23,7 @@ Em conflito entre o diario e esta pagina, vale esta pagina. Numero que nao esta 
 | Gemini (argon-auditor) | auditoria independente de metodo e codigo | gemini-4-carbon com raciocinio baixo, titular PROVISORIO de 04/12; sem credito na conta |
 | Kimi (kimi-assistant, Kimi Code, Kimi Desktop) | documento longo, imagem; agente com shell so na cerca | NAO medido; propoe, nao edita |
 | Perplexity | busca com fonte; acionar quando faltar dado | em uso |
-| NVIDIA gratuita | ultima reserva da redacao | estrangulada (40 rpm por modelo) |
+| NVIDIA gratuita | ultima reserva da redacao | 40 rpm E 10.000/dia; termos de "trial, evaluation"; 4 LLMs medidos em 07/12, nenhum promovido |
 | Grok | segunda leitura de premissa | EM ESPERA ate passar na suite de auditoria |
 | HERE, TomTom, Google Maps | geocodificacao, rota, matriz | t0 de BPR: HERE ou TomTom, nunca o estatico do Google |
 Maquinas: workstation Ubuntu (RTX 5060 Ti; unica com GPU, credenciais e modelos), Duebendorf (Windows, Claude
@@ -105,6 +105,10 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   em 1 BIT e o Tesseract devolveu lixo (109 caracteres); o mesmo Tesseract no PNG de 300 DPI da
   mesma pagina devolve 4.235 caracteres certos. Nao e deskew, nem rotate-pages, nem oversample, nem
   tesseract-thresholding (testados um a um). Falta contar quantas paginas do acervo caem nisso.
+- Bench contra nuvem lenta (07/12): ReadTimeout escapa de `bench.gerar` e derruba a passada
+  inteira (oito itens perdidos no braco do mistral). Corrigido so no arnes da bateria
+  nuvem_llm_20261206. Decidir se a captura entra em `bench.gerar` ou se `llm.chamar_nuvem`
+  passa a repetir `Timeout` como ja repete `ConnectionError`.
 - Auditor (04/12): carbon low APLICADO como titular PROVISORIO e NAO validado em chamada real
   (402, credito pre-pago do AI Studio esgotado desde 20h50 de 03/12). Recarregar o credito; ler os
   pareceres de falso positivo por ler_pareceres.py (cerca de 20 chamadas) antes de promover titular
@@ -5759,3 +5763,40 @@ Relatorio em "D:\95 - TEMP\leve_recorte_20261204_RELATORIO.md". Baterias, apurac
 estado das maquinas em /mnt/nvme_lexar/leve_recorte_20261204/logs/.
 NAO TOCADO de proposito: variavel de ambiente do Windows, Norton, Tailscale, argon, suite auditoria
 e suite leve (a de 11 itens segue intacta, como linha de base de 03/12).
+
+07/12/2026 01h50 - BATERIA NUVEM_LLM: 4 LLMS GRATUITOS DA NVIDIA CONTRA OS TITULARES DEEPSEEK
+Pasta /mnt/nvme_lexar/nuvem_llm_20261206/ (PRE_REGISTRO.md escrito antes da primeira chamada de
+suite; medir.py; consolidar.py; logs/TABELAS.txt). Relatorio em D:\95 - TEMP\nuvem_llm_20261206_RELATORIO.md.
+NENHUMA PROMOCAO. raciocinio-nuvem e redacao-nuvem ficam em deepseek-flash, reservas inalteradas.
+  raciocinio (8 itens, 3 passadas, temperatura 0): deepseek-flash 24/24 mediana 1,9 s; step-5-preview
+  24/24 em 10,2 s; inkling-2-small 24/24 em 24,4 s; mistral-large-4 14/14 em 139,2 s (mais 7/7 em
+  49,5 s no braco de reparo); glm-5.3-flash 19/19 em 164,4 s.
+  redacao (4 itens, 3 passadas, temperatura 0): deepseek-flash 12/12 em 2,4 s; inkling-2-small 12/12
+  em 27,7 s; step-5-preview 12/12 em 28,0 s; mistral-large-4 10/10 em 153,9 s; glm-5.3-flash 12/12
+  em 217,2 s.
+ZERO ERRO DE JUIZO em 170 itens respondidos, nos seis bracos, nas duas suites. As duas suites estao
+NO TETO: nao ordenam estes modelos por acerto. O que decidiu foi LATENCIA (titular de 5 a 90 vezes
+mais rapido) e TAXA DE RESPOSTA. Empate em cima nao promove.
+DUAS FORMAS DE NAO RESPONDER, separadas do erro de juizo como a especificacao pedia: mistral-large-4
+gastou o orcamento de saida INTEIRO pensando em 4 itens (8.013 a 15.509 caracteres de raciocinio,
+content vazio, finish_reason length) e glm-5.3-flash estourou 300 s em 6. Todos fora do denominador.
+CORRECAO DE REGISTRO: o glm-5.3-flash, anotado em 28/11 como "endpoint sem resposta, nao executado",
+RESPONDE. Com prazo de 120 s da ReadTimeout; com 300 s volta 200 em 116 s para "7 vezes 6". Era
+prazo, nao ausencia de modelo. Regra de metodo 1 outra vez.
+TERMOS DO GRATUITO, agora com fonte escrita (build.nvidia.com e developer.nvidia.com/legal/terms):
+40 rpm E 10.000 pedidos/dia (o teto diario nao estava registrado); limite varia por modelo e
+trafego de terceiros estrangula, pela palavra do fornecedor; e o gratuito e programa de "trial,
+evaluation or academic use" que pode ser encerrado a qualquer momento, com cobranca depois. Secao 8:
+pre-release tem "reduced ... reliability standards", o que cobre o step-5-preview por nome.
+CUSTO: estimado US$ 0,089 (pessimista) antes de rodar, MEDIDO US$ 0,0087 pelos tokens da API. O
+saldo da conta DeepSeek nao se moveu de US$ 98,68 porque o endpoint de saldo tem resolucao de
+centavo. Cerca de 200 chamadas, teto de 400, sempre sequenciais com 2,0 s de pausa (30 rpm contra o
+limite de 40). Candidatos NVIDIA: custo zero.
+DEFEITO DE PRODUCAO ACHADO: ReadTimeout escapa de bench.gerar. bench.gerar captura o SystemExit de
+llm.chamar_nuvem, mas ReadTimeout desce de Timeout e nao de ConnectionError, entao nem chamar_nuvem
+repete nem bench.gerar captura: a excecao sobe pela suite e DERRUBA A PASSADA INTEIRA. Custou a
+passada 3 de raciocinio do mistral, oito itens, inclusive os que ja tinham respondido. Corrigido no
+arnes da bateria as 23h20 de 06/12, a tempo do braco do glm, que teve 5 ReadTimeouts e nao perdeu
+passada nenhuma. A passada perdida foi refeita em braco de reparo PROPRIO, em linha separada na
+tabela, porque foi medida mais tarde e com o arnes ja corrigido. Correcao em bin/llm.py ou em
+bench.gerar fica como pendencia para decisao do Mateus.
