@@ -146,17 +146,13 @@ COLS = ["ordem_revisao", "arquivo", "titulo", "autores", "ano", "veiculo", "idio
         "status", "subarea_principal", "subarea_secundaria", "confianca", "origem_classificacao", "ajuste",
         "subarea_v1", "recuperado_na_2a_v1", "motivo_secundaria", "duplicata", "duplicata_tipo",
         "duplicata_canonico", "REVISAO_subarea", "REVISAO_excluir", "REVISAO_nota"]
-sufixo = "_PARCIAL" if PARCIAL else ""
-with open(BC/f"revisao_taxonomia_v2{sufixo}.csv", "w", encoding="utf-8-sig", newline="") as f:
-    w = csv.DictWriter(f, fieldnames=COLS); w.writeheader(); w.writerows(saida)
-json.dump({"cols": COLS, "linhas": saida}, open(BC/f"revisao_taxonomia_v2{sufixo}.json", "w"), ensure_ascii=False)
-# catalogo para o indice: SO o que tem texto (original ou OCR) e classe final; o indexador le status ok
-with open(BC/f"catalogo_indice_v2{sufixo}.jsonl", "w", encoding="utf-8") as f:
-    for o in saida:
-        if o["status"] in ("ok", "ok_ocr") and o["subarea_principal"]:
-            f.write(json.dumps({**{k: o[k] for k in ("arquivo", "titulo", "ano", "natureza", "subarea_principal",
-                     "subarea_secundaria", "veiculo", "duplicata", "duplicata_tipo")}, "status": "ok"}, ensure_ascii=False) + "\n")
-
+# 07/12/2026: CONFERIR ANTES DE GRAVAR. Este bloco estava DEPOIS da gravacao, e por isso
+# uma assercao reprovada ainda deixava catalogo_indice_v2.jsonl e revisao_taxonomia_v2.csv
+# JA SOBRESCRITOS em disco, com o conteudo que a propria assercao acabara de reprovar.
+# Aconteceu de verdade: um recatalogo rodado sem TAXONOMIA_ACERVO=subareas_transportes_v2.json
+# devolveu 99 documentos em outro vocabulario, a assercao pegou, e o catalogo do indice
+# ficou com os 99 dentro. Quem rodasse o indice depois NAO veria erro: o --subarea apenas
+# nao casaria com nenhuma colecao e os 99 sumiriam em silencio.
 # ---------------------------------------------------------------- conferencias
 assert len(saida) == 1945
 _fora = [(o["arquivo"], o["subarea_principal"], o["status"], o["origem_classificacao"]) for o in saida if o["origem_classificacao"] != "pendente" and o["status"] != "nao_catalogado_v2" and o["subarea_principal"] not in SUB]
@@ -169,3 +165,16 @@ print(f"secundaria preenchida {sum(1 for o in validos if o['subarea_secundaria']
 print(f"duplicatas {dict(Counter(o['duplicata'] for o in saida if o['duplicata']))}")
 print(f"ajustes {sum(1 for o in saida if o['ajuste'])}")
 print("CONFERENCIAS OK")
+
+# ---------------------------------------------------------------- gravacao (so depois de conferir)
+sufixo = "_PARCIAL" if PARCIAL else ""
+with open(BC/f"revisao_taxonomia_v2{sufixo}.csv", "w", encoding="utf-8-sig", newline="") as f:
+    w = csv.DictWriter(f, fieldnames=COLS); w.writeheader(); w.writerows(saida)
+json.dump({"cols": COLS, "linhas": saida}, open(BC/f"revisao_taxonomia_v2{sufixo}.json", "w"), ensure_ascii=False)
+# catalogo para o indice: SO o que tem texto (original ou OCR) e classe final; o indexador le status ok
+with open(BC/f"catalogo_indice_v2{sufixo}.jsonl", "w", encoding="utf-8") as f:
+    for o in saida:
+        if o["status"] in ("ok", "ok_ocr") and o["subarea_principal"]:
+            f.write(json.dumps({**{k: o[k] for k in ("arquivo", "titulo", "ano", "natureza", "subarea_principal",
+                     "subarea_secundaria", "veiculo", "duplicata", "duplicata_tipo")}, "status": "ok"}, ensure_ascii=False) + "\n")
+

@@ -58,24 +58,96 @@ def _chars_por_pagina(pdf):
         return 0.0
 
 
+def _ocr_via_imagem(pdf, destino, dpi=300):
+    """OCR pela via da IMAGEM, para a pagina que o OCRmyPDF nao consegue rasterizar sozinho.
+
+    07/12/2026. O 'dr08.pdf' do DER-SP e uma prancha de 1 pagina com 2.410 x 2.551 pt e 42.780
+    operacoes de desenho vetorial. O OCRmyPDF falha com codigo 15:
+        PIL.Image.DecompressionBombError: Image size (4067853048 pixels) exceeds limit
+    Medido: o numero de pixels e IDENTICO com --oversample 300, 150, 100 e 72, isto e, NAO vem do
+    --oversample. Nao vem tampouco da imagem embutida, que tem so 1754 x 1240 px (2,2 megapixel).
+    Vem da rasterizacao do vetor pelo caminho interno do OCRmyPDF. (No notebook, com OCRmyPDF
+    17.14.1, a mesma falha aparece uma camada antes, no pypdfium2: "Failed to fill bitmap
+    rectangle". Mesma causa, mensagem de outra biblioteca.)
+
+    A saida: rasterizar a pagina AQUI, com pymupdf, e entregar IMAGEM ao OCRmyPDF, caminho em que
+    ele nao precisa rasterizar vetor nenhum. Medido no dr08: 9.823 caracteres em 77 s, contra zero
+    e codigo 15. O texto e legivel e pertinente (quilometragem e numeracao de rodovias SP).
+    O --oversample sai porque nao se aplica a entrada de imagem; a resolucao vai em --image-dpi.
+    """
+    import pymupdf
+    opcoes = [a for a in OCR_CMD if a not in ("--oversample", "300")]
+    with pymupdf.open(pdf) as d, pymupdf.open() as saida:
+        for pg in d:
+            pm = pg.get_pixmap(dpi=dpi)
+            nova = saida.new_page(width=pg.rect.width, height=pg.rect.height)
+            nova.insert_image(nova.rect, pixmap=pm)
+        raster = Path(str(destino) + ".raster.pdf")
+        saida.save(str(raster))
+    try:
+        r = subprocess.run(opcoes + ["--force-ocr", "--image-dpi", str(dpi),
+                                     str(raster), str(destino)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"OCR pela via da imagem falhou (codigo {r.returncode}): "
+                               f"{r.stderr.strip()[-300:]}")
+    finally:
+        raster.unlink(missing_ok=True)
+    return destino
+
+
 def _ocr(pdf, destino):
+    """Acrescenta camada de texto por OCR. Tres correcoes de 07/12/2026, cada uma com medicao.
+
+    (a) CODIGO 2, Tagged PDF. O OCRmyPDF recusa PDF marcado e aponta ele mesmo o remedio
+        ("--force-ocr ... override this error"). O codigo antigo so tentava --force-ocr no
+        codigo 6, e levantava excecao no 2: deixava passar um remedio que existe. Medido no
+        'Applications Guide.pdf' do HCM 2010: codigo 2 sem --force-ocr, codigo 0 com ele.
+        Ja havia aparecido no lote de 22/11/2026, remendado fora do converter.py.
+    (b) O --force-ocr PODE DEVOLVER MENOS TEXTO. Ele recomeca a pagina do zero e descarta a
+        camada que houvesse. Em pagina quase branca isso e perda: no mesmo documento, 120
+        caracteres por pagina no original viraram 46 com OCRmyPDF 16.13.0 (Ubuntu) e ZERO com
+        17.14.1 (notebooks de lote). Por isso a saida forcada vai para um arquivo ao lado e so
+        substitui a anterior quando tem MAIS texto.
+    (c) GUARDA FINAL contra o proprio OCR: se, no fim, a saida tem menos texto por pagina que o
+        ORIGINAL, o original e que vai para o destino. O objetivo e ter a melhor versao com
+        texto, e ninguem pediu para trocar texto por nada.
+    """
     if not shutil.which("ocrmypdf"):
         raise RuntimeError("ocrmypdf nao instalado; necessario para --ocr")
+    destino = Path(destino)
     r = subprocess.run(OCR_CMD + [str(pdf), str(destino)], capture_output=True, text=True)
     forcado = False
-    if r.returncode == 6:  # pagina ja tinha texto: refaz forcando OCR em todas
-        r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(destino)], capture_output=True, text=True)
+    if r.returncode in (2, 6):   # 6: pagina ja tinha texto. 2: Tagged PDF. Remedio: --force-ocr
+        r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(destino)],
+                           capture_output=True, text=True)
         forcado = True
+    if r.returncode == 15 and "pixels" in (r.stderr or "") + (r.stdout or ""):
+        # pagina grande demais para o OCRmyPDF rasterizar: tenta pela via da imagem.
+        # A condicao exige a palavra "pixels" na mensagem para nao transformar TODO codigo 15 em
+        # segunda tentativa: codigo 15 e o erro generico e cobre causas que a imagem nao resolve
+        # (a cota de /tmp estourada nos notebooks em 22/11/2026, por exemplo).
+        return _ocr_via_imagem(pdf, destino)
     if r.returncode != 0:
         raise RuntimeError(f"OCRmyPDF falhou (codigo {r.returncode}): {r.stderr.strip()[-300:]}")
     # 06/12/2026: PDF de desenho (conteudo vetorial, sem imagem) faz o OCRmyPDF PULAR a pagina e
     # sair com codigo 0 e ZERO texto ("page has no images - skipping all processing on this page").
-    # Eram 23 dos 106 documentos do acervo que ainda aguardam OCR, todos projetos padrao do DER-SP.
-    # Medido em 06/12: a mesma pagina com --force-ocr devolve 4.921 caracteres.
+    # Eram 23 dos 106 documentos do acervo que aguardavam OCR, todos projetos padrao do DER-SP.
+    # Medido em 06/12: a mesma pagina com --force-ocr devolve 4.920 caracteres.
     if not forcado and _chars_por_pagina(destino) < MIN_CHARS_PAGINA:
-        r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(destino)], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"OCRmyPDF falhou no --force-ocr (codigo {r.returncode}): {r.stderr.strip()[-300:]}")
+        antes = _chars_por_pagina(destino)
+        tentativa = destino.with_name(destino.name + ".forcado.pdf")
+        r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(tentativa)],
+                           capture_output=True, text=True)
+        try:
+            if r.returncode != 0:
+                raise RuntimeError(f"OCRmyPDF falhou no --force-ocr (codigo {r.returncode}): "
+                                   f"{r.stderr.strip()[-300:]}")
+            if _chars_por_pagina(tentativa) > antes:
+                shutil.move(str(tentativa), str(destino))
+        finally:
+            tentativa.unlink(missing_ok=True)
+    if _chars_por_pagina(destino) < _chars_por_pagina(pdf):    # guarda (c)
+        shutil.copy2(pdf, destino)
     return destino
 
 
