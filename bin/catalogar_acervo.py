@@ -331,10 +331,20 @@ def detectar_secundaria(txt, nome, titulo, principal, modelo):
     return [], motivo
 
 
-def catalogar_um(p, rel, modelo, num_ctx):
-    txt, npag = primeiras_paginas(p)
+def catalogar_um(p, rel, modelo, num_ctx, fonte_texto=None):
+    """fonte_texto (07/12/2026): de onde LER o texto, quando nao e o proprio documento.
+
+    Serve ao PDF digitalizado que ganhou camada de texto por OCR e cuja versao com texto esta
+    ao lado, como '<nome>_ocr.pdf'. A IDENTIDADE do registro continua sendo a do original
+    (arquivo, bytes, hash): o _ocr e derivado, nao e outro documento do acervo. Sem isto o
+    catalogo le o original sem texto e devolve pendente_ocr para sempre, por mais OCR que se
+    rode: foi o que manteve 106 documentos pendentes depois do lote de 22/11/2026.
+    """
+    txt, npag = primeiras_paginas(fonte_texto or p)
     base = {"arquivo": rel, "paginas": npag, "bytes": p.stat().st_size,
             "hash": hash24(p), "catalogado_em": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if fonte_texto:
+        base["texto_de"] = Path(fonte_texto).name
     if len(txt) < 120:
         base.update({"status": "pendente_ocr", "titulo": None, "autores": [], "ano": None,
                      "veiculo": None, "idioma": None, "natureza": None,
@@ -443,9 +453,13 @@ def main():
     # pedagio, pedagio de custo marginal, simulacao de filas). O sintoma foi a contagem do
     # script dar 1941 onde `find -iname` dava 1945: discrepancia pequena que esconderia uma
     # perda silenciosa. Conferir contagem contra ferramenta independente faz parte do trabalho.
-    pdfs = sorted(p for p in raiz.rglob("*")
-                  if p.is_file() and p.suffix.lower() == ".pdf")
-    print("PDFs no acervo: %d" % len(pdfs), flush=True)
+    # 07/12/2026: '<nome>_ocr.pdf' e a versao com camada de texto de um documento que JA esta no
+    # acervo, nao um documento novo. Sem esta exclusao o rglob catalogaria os dois e o acervo
+    # ganharia uma duplicata por documento digitalizado, que depois entraria no indice tambem.
+    todos = sorted(p for p in raiz.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+    pdfs = [p for p in todos if not p.stem.endswith("_ocr")]
+    print("PDFs no acervo: %d (versoes _ocr, que nao sao documento proprio: %d)"
+          % (len(pdfs), len(todos) - len(pdfs)), flush=True)
     if a.piloto:
         random.seed(a.semente)
         pdfs = sorted(random.sample(pdfs, min(a.piloto, len(pdfs))))
@@ -459,7 +473,9 @@ def main():
                 n_pulado += 1
                 continue
             try:
-                r = catalogar_um(p, rel, modelo, num_ctx)
+                ocr = p.with_name("%s_ocr.pdf" % p.stem)
+                r = catalogar_um(p, rel, modelo, num_ctx,
+                                 fonte_texto=ocr if ocr.exists() else None)
             except Exception as e:
                 r = {"arquivo": rel, "status": "erro_leitura", "erro": "%s: %s" % (type(e).__name__, str(e)[:90])}
             f.write(json.dumps(r, ensure_ascii=False) + "\n"); f.flush()
