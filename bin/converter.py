@@ -47,14 +47,35 @@ def _conversor():
     return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=o)})
 
 
+def _chars_por_pagina(pdf):
+    """Caracteres que o PDF entrega por pagina. Usado para detectar OCR que saiu vazio."""
+    try:
+        import pymupdf
+        with pymupdf.open(pdf) as d:
+            n = d.page_count
+            return (sum(len(d[i].get_text().strip()) for i in range(n)) / n) if n else 0.0
+    except Exception:
+        return 0.0
+
+
 def _ocr(pdf, destino):
     if not shutil.which("ocrmypdf"):
         raise RuntimeError("ocrmypdf nao instalado; necessario para --ocr")
     r = subprocess.run(OCR_CMD + [str(pdf), str(destino)], capture_output=True, text=True)
+    forcado = False
     if r.returncode == 6:  # pagina ja tinha texto: refaz forcando OCR em todas
         r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(destino)], capture_output=True, text=True)
+        forcado = True
     if r.returncode != 0:
         raise RuntimeError(f"OCRmyPDF falhou (codigo {r.returncode}): {r.stderr.strip()[-300:]}")
+    # 06/12/2026: PDF de desenho (conteudo vetorial, sem imagem) faz o OCRmyPDF PULAR a pagina e
+    # sair com codigo 0 e ZERO texto ("page has no images - skipping all processing on this page").
+    # Eram 23 dos 106 documentos do acervo que ainda aguardam OCR, todos projetos padrao do DER-SP.
+    # Medido em 06/12: a mesma pagina com --force-ocr devolve 4.921 caracteres.
+    if not forcado and _chars_por_pagina(destino) < MIN_CHARS_PAGINA:
+        r = subprocess.run(OCR_CMD + ["--force-ocr", str(pdf), str(destino)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"OCRmyPDF falhou no --force-ocr (codigo {r.returncode}): {r.stderr.strip()[-300:]}")
     return destino
 
 

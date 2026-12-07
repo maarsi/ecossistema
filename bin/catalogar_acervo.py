@@ -95,12 +95,20 @@ def hash24(p):
 
 
 def primeiras_paginas(p):
-    """Texto das primeiras paginas e numero total. Devolve ("", n) se nao houver texto."""
+    """Texto das primeiras paginas e numero total. Devolve ("", n) se nao houver texto.
+
+    06/12/2026: alem das PAG_INICIO primeiras paginas, amostra paginas espalhadas pelo corpo.
+    Livro digitalizado com capa, folha de rosto e ficha catalografica em imagem, mas corpo com
+    camada de texto, era marcado pendente_ocr sem precisar. Na conferencia dos 138 marcados
+    assim, 32 tinham camada de texto legivel (mediana >= 200 caracteres por pagina no corpo).
+    """
     import pymupdf
     with pymupdf.open(p) as d:
         n = d.page_count
+        paginas = list(range(min(PAG_INICIO, n)))
+        paginas += [i for i in (round(n * k / 5) for k in (1, 2, 3, 4)) if 0 <= i < n]
         txt = "\n".join(d.load_page(i).get_text("text")
-                        for i in range(min(PAG_INICIO, n)))
+                        for i in sorted(set(paginas)))
     txt = re.sub(r"[ \t]+", " ", txt)
     txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
     return txt[:MAX_CHARS], n

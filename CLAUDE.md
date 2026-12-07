@@ -5800,3 +5800,20 @@ arnes da bateria as 23h20 de 06/12, a tempo do braco do glm, que teve 5 ReadTime
 passada nenhuma. A passada perdida foi refeita em braco de reparo PROPRIO, em linha separada na
 tabela, porque foi medida mais tarde e com o arnes ja corrigido. Correcao em bin/llm.py ou em
 bench.gerar fica como pendencia para decisao do Mateus.
+
+================================================================================
+04/12/2026 - REGRA DO TAILSCALE: PORTA 11434 (OLLAMA) SO ENTRE UBUNTU E WINDOWS
+================================================================================
+A API do Ollama nao tem autenticacao. Com o papel leve-windows, o Ollama do Duebendorf passou a
+atender em 100.119.22.38:11434 (OLLAMA_HOST preso ao IP do Tailscale, nao 0.0.0.0). A politica do
+tailnet (painel admin/acls) deixou de ser "tudo para todos": grant 1 libera tudo exceto TCP 11434
+(tcp:1-11433, tcp:11435-65535, udp:1-65535; ICMP saiu, ping entre maquinas nao responde); grant 2
+ryzen -> duebendorf:11434; grant 3 duebendorf -> ryzen:11434 (ponte). Hosts por IP: ryzen
+100.66.93.31, duebendorf 100.119.22.38, zurich 100.89.23.85. SSH do Tailscale inalterado.
+PROVADO por conexao real em 04/12: Ubuntu->Windows 11434 responde; Ubuntu->D: (445) abre;
+Zurich->11434 nas duas BLOQUEADO; Zurich->22000 abre.
+ARMADILHA: o bloco "tests" do Tailscale simula o DONO da maquina, nao a maquina. Um teste "deny"
+com src de host deu Accept falso, porque o dono tambem e dono da Ubuntu e do Windows. Bloqueio por
+maquina se confere por conexao real, nunca pelo teste da ACL.
+MANUTENCAO: a regra usa IPs. Maquina recadastrada no Tailscale muda de IP e a regra tem de ser
+atualizada; sintoma tipico: "leve-windows indisponivel" com o Windows ligado.
