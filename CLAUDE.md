@@ -84,6 +84,13 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 - Grok: suite de auditoria colada a mao antes de qualquer oficio.
 - Manuais de software (ex.: IBM SPSS) misturados as colecoes do acervo: separar em colecao propria.
 - cuOpt: migrar do servidor HTTP legado antes da 26.12 (lembrete agendado para 01/12).
+- bench.py mede com `think:false` e os papeis rodam SEM esse campo (bin/llm.py linha 470): condicao
+  diferente da de uso, e obedecida por uns modelos e ignorada por outros. Proposta aberta de 07/12:
+  campo `pensar` no papel, repassado ao chamar_local. Enquanto nao houver, toda bateria local declara a
+  condicao e, quando ela muda o resultado, mede as duas. Ver o bloco de 06 e 07/12/2026.
+- Cinco modelos novos ficaram instalados (84 GB, com 526 GB livres): gpt-oss:20b e gemma4:31b ganharam
+  suite, nemotron-3.5-lightning:30b-a3b e nemotron-3.5-bolt:74b-a9b ganharam em uma condicao so, e
+  nemotron-3.5-bolt:e4b espera a RTX 3060 do Windows. Remover algum e decisao de Mateus.
 - NGC_API_KEY no .env com valor antigo (21/11): conferir se ainda ha consumidor, ja que as 4 ferramentas NGC
   foram aposentadas.
 - Rede aberta (01/12): token Mapillary ausente no .env (modulo pronto e testado com dado sintetico, so falta a
@@ -5898,3 +5905,73 @@ SEGUNDO PLANO e foi encerrada no meio, com o braco A em 61 de 78 linhas e o B na
 roda em primeiro plano, ou em laco acompanhado dentro do mesmo turno. Na retomada os dois bracos
 foram refeitos inteiros (155 s cada), para o registro ser de uma bateria so e nao de duas metades
 costuradas.
+
+## DUAS RTX 5060 Ti (32 GB), MEDIDO EM 06 e 07/12/2026: O QUE MUDOU NOS PAPEIS LOCAIS
+
+Pasta da tarefa: `/mnt/nvme_lexar/duas_gpus_20261206` (retomada de `..._20261205`). Quadro completo em
+`medicoes/QUADRO.md`, criterio pre-registrado em `criterios.md`, licencas em `licencas/`, relatorio em
+`D:\95 - TEMP\duas_gpus_20261206_RELATORIO.md`.
+
+TOPOLOGIA: placa 0 em 01:00.0 falando x8 (maximo do encaixe e x8) e com o monitor, o que lhe custa de 0,6 a
+1 GB permanentes; placa 1 em 04:00.0 falando x4 (maximo x16). 16311 MiB cada, 32622 somados, 160 W e
+persistencia ligada nas duas. Quando o modelo cabe numa placa so, o Ollama poe tudo na placa 1, a de x4,
+porque e a que tem mais memoria livre.
+
+O DEFEITO DE INSTRUMENTO QUE MUDA TODA A SERIE HISTORICA DO BENCH: `bench/bench.py` manda `think: false`
+em toda chamada local; `bin/llm.py:chamar_local` (linha 470, despacho por papel) chama com `pensar=None` e
+NAO manda o campo, logo o modelo PENSA. A bateria media os papeis numa condicao que nao e a de uso. Pior:
+o `think:false` e OBEDECIDO por qwen3:14b, gemma4:31b e os dois nemotron-bolt, e IGNORADO por
+qwen3:30b-a3b e gpt-oss:20b (que emite o raciocinio dentro de `response`), ou seja a suite nunca manteve a
+condicao constante entre os bracos. Medido com pergunta de resposta unica em `medicoes/sanidade*.json` e
+confirmado na suite inteira: `nemotron-3.5-lightning:30b-a3b` faz **0/8 com think:false e 8/8 sem o
+campo**; `qwen3:14b` faz 7/8 nas duas, mas erra `bpr` numa e `frota` na outra, a 4,6 s contra 28,3 s por
+item. Toda medicao desta tarefa declara a condicao. Programa `bench_producao.py` da pasta da tarefa roda a
+condicao de producao por monkeypatch de `bench.gerar`, sem tocar no original.
+
+TROCAS DE TITULAR, por criterio pre-registrado antes de qualquer candidato rodar, 3 passadas, condicao de
+producao: `conferencia` e `raciocinio-local` passam de qwen3:30b-a3b e qwen3:14b para **gemma4:31b** (8/8
+na suite raciocinio contra 7/8 dos dois titulares; 20,6 s por item; 23,7 GB nas duas placas; Apache 2.0).
+O qwen3:30b-a3b fica instalado para reversao. NAO houve troca em doc, visao, doc-longo nem codigo.
+
+CODIGO: dois candidatos gabaritaram e NAO foram promovidos. gpt-oss:20b e gemma4:31b fazem 6/6 nas tres
+passadas nas DUAS condicoes, acertando o `gtfs_headway` que o titular erra desde 22/09, mas reprovam no
+item de latencia do criterio: p90 de 43,5 s e 41,5 s na condicao de producao contra 17,6 s do titular. A
+reprovacao e de latencia e a latencia e do raciocinio: com `think:false` o gpt-oss:20b faz os mesmos 6/6
+com p90 de 13,3 s, que passaria. PROPOSTA pendente: campo `pensar` no papel, repassado ao `chamar_local`.
+
+GANHO REAL DAS DUAS PLACAS, e nao e rodar modelo grande repartido: dois papeis de 14B ao mesmo tempo, um
+por placa, custam ZERO. qwen3:14b + qwen2.5-coder:14b-fast somam 88,1 tok/s contra 87,8 em fila, com perda
+de 0,2% e 0,5% (ganho de 2,0 vezes sobre o melhor sozinho). Mas isso exige que CADA modelo caiba numa
+placa: qwen3:14b + gpt-oss:20b somam 77,0 contra 136,5 em fila, porque o Ollama reparte o gpt-oss (13,2 GB,
+que CABERIA numa placa) e ele passa a dividir a placa 1 com o outro papel, custando 17,8% a um e 55,8% a
+ele mesmo. Rodar juntos fica pior que enfileirar. Por isso por modelo de 24 GB num papel de uso diario
+troca vazao dobrada por um item de acerto.
+
+RITMO E CARGA, 3 repeticoes com o modelo quente, saida de 400 tokens (tok/s | carga | placas):
+e4b 349,7 | 9,0 s | uma; bolt:74b-a9b 180,0 | 22,9 s | duas; lightning:30b-a3b 157,5 | 28,6 s | duas;
+qwen3:30b-a3b 148,3 | 15,3 s | duas; gemma4:12b 128,5 | 9,4 s | uma; gpt-oss:20b 92,8 | 11,2 s | duas;
+qwen2.5vl:7b 86,1 | 14,0 s | uma; gemma4:31b 61,2 | 14,6 s | duas; qwen2.5-coder:14b-fast 44,0 | 36,1 s;
+qwen3:14b 43,8 | 8,9 s | uma. Os 147 tok/s do qwen3:30b-a3b citados em 05/12 a partir de UMA amostra
+ficam CONFIRMADOS: 148,3 tok/s com min igual ao max em 3 repeticoes.
+
+NAO DIMENSIONAR VRAM PELO `ollama ps`: para modelo cujo manifesto tem camadas `projector` E `draft`, ele e
+o /api/ps informam de 5 a 8 vezes MENOS que o real (bolt:74b-a9b diz 3,1 GB e ocupa 26,7; gemma4:31b diz
+2,8 e ocupa 23,7; e4b diz 1,4 e ocupa 7,9). Nao reproduzido em modelo sem essas camadas (lightning 25
+contra 25, coder14b 9,67 contra 9,4, qwen3:30b 21 contra 21). Usar nvidia-smi por processo.
+
+LICENCA DOS CINCO CANDIDATOS, lida na camada `image.license` do manifesto do registry e nao em blog
+(textos em `licencas/`): nemotron-3.5-lightning:30b-a3b NVIDIA Open Model License (comercial, com condicao
+de Trustworthy AI, atribuicao ao redistribuir e termino automatico se contornar guardrail); gemma4:31b e
+gpt-oss:20b Apache 2.0; os dois nemotron-3.5-bolt OpenMDW-1.1. Nenhum cai pela licenca. Duas correcoes ao
+catalogo citado no chat: o lightning tem 23,68 GB de pesos e nao 19; e a tag padrao do
+`nemotron-3.5-bolt:74b-a9b` e **IQ2_XXS**, ~2,2 bits por peso, identica em tamanho a `74b-a9b-iq2`, o que
+confirma a desconfianca. As tags `-nvfp4` existem mas sao outro pacote, em safetensors com uma camada por
+tensor, e NAO foram testadas neste Ollama: a tag padrao destes modelos e GGUF Q4_K_M (MXFP4 no gpt-oss).
+
+DESCONFIANCA QUE SE CONFIRMOU: o bolt de 2 bits faz 8/8 na suite raciocinio com `think:false` e cai para
+7/8 na condicao de producao, e faz 4/6 em codigo, pior que o titular. Vitoria que existe em uma condicao e
+desaparece na outra nao sustenta troca de titular.
+
+LICAO DE PROCESSO (mesmo erro registrado por outra sessao em 06/12 21h32): esta sessao tambem encerrou o
+turno com bateria em segundo plano e foi morta no meio. Na retomada nada foi costurado: as corridas que
+faltavam foram rodadas inteiras, em laco acompanhado dentro do mesmo turno.
