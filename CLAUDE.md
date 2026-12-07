@@ -57,6 +57,30 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   (0,161 s contra 2,75 s por pagina) e cabe em 1,9 GB de VRAM (3,6 GB no NVML), mas erra a ORDEM DE
   LEITURA em pagina de duas colunas: reconhecendo so a palavra, sem ordem, o F1 e 0,874 contra 0,908.
   Acento nao diferencia (CER com e sem acento igual nos dois). Secao "ocrv2_20261206".
+- OCR nos notebooks, 07/12/2026 (tarefa ocr_notebooks_20261207): com os MESMOS 3 documentos nos
+  dois lados no mesmo dia, 45 paginas, a Ubuntu fez 0,94 s por pagina e um notebook 1,52 s, ou
+  1,61x. Vazao dos notebooks em documento de varias paginas, 6 documentos e 276 paginas: 1,34 s
+  por pagina (geneve 1,69; Zurich 1,12). Os dois juntos fecharam 301 paginas em 9 MINUTOS de
+  relogio, rodando em paralelo e sem disputar a maquina da GPU. NAO citar os 2,75 s por pagina de
+  06/12 como comparacao: aquele numero e da amostra estratificada de 30 paginas difceis daquela
+  bateria, nao destes documentos.
+- Os dois lados NAO estao na mesma versao de OCR (conferido 07/12): Ubuntu tesseract 5.5.0 /
+  leptonica 1.86.0 / OCRmyPDF 16.13.0 / gs 10.06.0; notebooks 5.5.5 / 1.87.0 / 17.14.1 / 10.07.1.
+  Nos mesmos documentos o notebook devolve 2,0% a 4,5% MAIS caracteres, direcao igual em 3 de 3.
+  Mais caracteres NAO e prova de texto melhor: para isso faltaria referencia transcrita.
+- Apertus 1.5 8B convertido dos pesos OFICIAIS para GGUF, 07/12/2026 (tarefa apertus_20261207):
+  pesos conferidos por sha256 contra o que a API do HF declara (29 arquivos, 0 problemas). Em UMA
+  RTX 5060 Ti, com o template oficial, modo de pensamento DESLIGADO, cache de prompt desligado,
+  3 passadas e temperatura 0, resultado IGUAL nas tres passadas em todo braco: Q8_0 faz leve 9/11,
+  leve_estruturada 28/28, raciocinio 5/8 e doc 1/4; Q4_K_M faz 10/11, 28/28, 4/8 e 1/4. Controles
+  na MESMA janela e no mesmo dia: qwen3:14b 11/11, 28/28, 7/8 e 4/4; de 06/12 nas mesmas placas,
+  gemma4:31b 8/8 em raciocinio na condicao de producao e nemotron-3.5-bolt:e4b 28/28 na
+  leve_estruturada e 10/11 na leve. NAO promovido em nenhum papel. VRAM do processo em uma placa
+  com ctx 8192: Q8_0 8.400 MiB a 44,6 tok/s, Q4_K_M 5.312 MiB a 67,8 tok/s, ou seja os dois CABEM
+  numa placa de 12 GB. O modo de pensamento PIORA: 4/8 em raciocinio com p90 de 94,4 s por item
+  contra 5/8 e 12,7 s sem pensar (1 passada). RESSALVA QUE ACOMPANHA ESTES NUMEROS: o candidato
+  foi medido por llama-server e os controles pelo Ollama, porque o Ollama 0.40.19 desta maquina
+  NAO carrega este modelo (secao "apertus_20261207").
 - Ressalva que acompanha QUALQUER numero acima: o desenho e as condicoes da secao de origem.
 
 ## 5. Regras de metodo (cada uma nasceu de um erro registrado no diario)
@@ -70,10 +94,31 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
 7. "Tem texto" nao e "tem texto legivel". Espera por maquina remota tem prazo e teste de alcance.
 8. Decisao que fecha pendencia entra neste registro no mesmo dia.
 9. Script para Mateus rodar no Windows grava log legivel pela Ubuntu.
+10. Cache com chave por CONTEUDO protege contra arquivo errado, nao contra arquivo certo com
+    conteudo RUIM. Antes de reaproveitar cache, medir o que esta dentro dele. (07/12: 105 de 106
+    _ocr.pdf "existiam" no cache e 24 estavam vazios; e a gravacao nova quase nao entrou porque o
+    script so copiava se o destino nao existisse.)
+11. py_compile e bash -n NAO sao teste: pegam sintaxe, nao tipo em tempo de execucao. Lote so sai
+    solto depois de rodar com DOIS itens e com a gravacao do resultado incluida. (07/12: um
+    PosixPath no json.dump derrubou a passada depois do primeiro documento.)
+12. Antes de concluir que um documento nao tem texto, tentar a via DIRETA (rasterizar com pymupdf e
+    chamar o tesseract no PNG). Duas vezes agora o caminho de producao falhou num documento que
+    tinha texto: o 1 bit de 06/12 e a prancha gigante de 07/12.
 10. Recurso que o gerenciador diz ter liberado nao esta livre: conferir no sistema, nao na lista do
     proprio gerenciador. Medido em 07/12/2026: com o `/api/ps` do Ollama VAZIO, um `llama-server` de
     9.620 MiB ainda segurava a placa por segundos, e o modelo seguinte carregou repartido e mediu
     metade do ritmo. Quem decide e `nvidia-smi` por processo.
+
+13. Cadeia de hash que a API de um provedor devolve pode vir MASCARADA para quem nao esta
+    autenticado. Medido em 07/12/2026: a API do Hugging Face devolve `lfs.oid` e `xetHash` como
+    asteriscos em repositorio gated e chamada anonima, ou seja conferir sha256 contra o declarado
+    e impossivel sem token. Conferir que o hash declarado E um hash antes de comparar com ele.
+14. Reaproveitamento de prefixo de prompt QUEBRA reprodutibilidade a temperatura 0. Medido em
+    07/12/2026 no llama-server: com `cache_prompt=true` o MESMO item a temperatura 0 e top_k 1
+    devolve textos DIFERENTES entre repeticoes em 3 de 4 itens; com `cache_prompt=false`,
+    identicos em 4 de 4. Foi essa a causa de uma suite oscilar 6/8, 5/8, 6/8. Medicao que precisa
+    repetir desliga o cache de prefixo, e quem vir oscilacao a temperatura 0 suspeita dele antes
+    de suspeitar do modelo.
 
 ## 6. Onde estao as coisas
 - Acervo 40 - REFERENCIAS: busca pela ferramenta MCP consultar_acervo_referencias (22 colecoes ref40_<subarea>);
@@ -109,16 +154,49 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   semaforico da Transalvador a pedir; direction_id ausente no GTFS da RMS, o que impede cobertura por sentido, e
   entra na mesma carta a SEMOB que ja pede o OT TRANS; decisao de Mateus sobre PUBLICAR a tabela de concordancia
   com a HERE, por causa da ambiguidade entre as alineas 6.4 g) e 6.4 j) dos termos dela.
-- OCR do acervo (06/12/2026, tarefa ocrv2_20261206): duas correcoes prontas e TESTADAS esperando
-  aval, em /mnt/nvme_lexar/propostas_ecossistema/ (nao apliquei: codigo de producao compartilhado).
-  (a) converter.py devolve ZERO texto, sem erro, em PDF so de vetor, porque o OCRmyPDF pula a pagina
-  e sai com codigo 0; o _ocr so tenta --force-ocr no codigo 6. Sao 23 dos 106 documentos que faltam,
-  todos PP-DE-F07-* do DER-SP; com --force-ocr a pagina devolve 4.920 caracteres em vez de zero.
-  (b) catalogar_acervo.py le so as 3 primeiras paginas: 32 dos 138 marcados pendente_ocr JA TEM
-  camada de texto legivel. A fila real e de 106, nao 138. A correcao recupera 32 de 32 sem falso
-  positivo nos 106. Decisao de Mateus: aplicar as duas, e se o nemotron-ocr entra como segunda
-  opiniao (nao como padrao; o padrao NAO deve trocar hoje). Relatorio em
-  /media/mateus/DADOS_01/95 - TEMP/ocrv2_20261206_RELATORIO.md.
+- OCR do acervo: FECHADO em 07/12/2026 (tarefa ocr_notebooks_20261207), menos duas propostas e uma
+  pendencia de taxonomia. As duas correcoes de 06/12 foram aplicadas no commit 94b3111 e deram o
+  previsto. Estado do catalogo_v2.jsonl: pendente_ocr de 138 para 1; 1.941 ok em 1.945 documentos.
+  Nos 106 da fila: de 0 para 105 com texto util (>= 200 car./pagina), zero documentos piorados, e
+  os 23 vetoriais de 0,0 para 2.316 a 6.092 car./pagina. Relatorio em
+  /media/mateus/DADOS_01/95 - TEMP/ocr_notebooks_20261207_RELATORIO.md.
+  O QUE SOBROU ABERTO, em tres linhas abaixo (propostas e taxonomia).
+- OCR, duas propostas TESTADAS esperando aval (07/12/2026), em /mnt/nvme_lexar/propostas_ecossistema/.
+  Nao apliquei: converter.py e codigo de producao compartilhado. A segunda contem a primeira.
+  (a) 20261207_1115_..._force_ocr_nao_pode_perder_texto: o --force-ocr recomeca a pagina do zero e
+  PODE DEVOLVER MENOS TEXTO, e o codigo troca a saida sem comparar. Medido no Applications Guide do
+  HCM 2010: 120 car./pagina no original viraram 46 com OCRmyPDF 16.13.0 e ZERO com 17.14.1, com
+  codigo de saida 0 e nenhum erro no log. Foi assim que ele entrou no cache vazio em 22/11. A
+  proposta so substitui quando a saida forcada tem MAIS texto, tenta --force-ocr tambem no codigo 2
+  (Tagged PDF, onde o proprio OCRmyPDF aponta esse remedio) e poe uma guarda final contra ficar
+  abaixo do original. Testada em 4 casos, 2 deles para provar que nao estraga nem mascara.
+  (b) 20261207_1145_..._pagina_grande_demais_para_rasterizar: o dr08.pdf do DER-SP (prancha de
+  2.410 x 2.551 pt, 42.780 operacoes de desenho) falha com codigo 15,
+  "DecompressionBombError: Image size (4067853048 pixels)". CORRIGE O REGISTRO DE 22/11, que
+  culpou o pdfium a 300 dpi: o numero de pixels e IDENTICO com --oversample 300, 150, 100 e 72
+  (4 de 4), logo NAO e a resolucao pedida, e nao e a imagem embutida (1754 x 1240 px). E o vetor
+  rasterizado pelo caminho interno do OCRmyPDF. E o documento TEM texto: 9.872 caracteres pelo
+  tesseract direto no PNG de 300 dpi, 11.005 pela proposta inteira. Nao era ilegivel; era
+  inalcancavel. CUIDADO: a via da imagem usa pymupdf, que NAO esta no ~/venv_lote dos notebooks.
+- TAXONOMIA do catalogo, DUAS coisas de 07/12/2026, uma proposta e uma armadilha.
+  (a) proposta 20261207_1210_claudecode_taxonomia_grava_antes_de_conferir: o taxonomia_v2_final.py
+  tem as assercoes DEPOIS da gravacao, e por isso uma assercao reprovada deixa
+  catalogo_indice_v2.jsonl, revisao_taxonomia_v2.csv e .json JA SOBRESCRITOS com o conteudo
+  reprovado. Pior: o indexar_acervo_v2.sh depois nao daria erro, o --subarea so nao casaria com
+  colecao nenhuma e os documentos sumiriam em silencio. A proposta so move o bloco de conferencias
+  para antes do de gravacao; testada em caixa de areia, com entrada valida reproduzindo os tres
+  arquivos byte a byte e entrada reprovada deixando ZERO arquivo alterado (o atual altera os 3).
+  (b) ARMADILHA, erro meu: o catalogar_acervo.py le a taxonomia de TAXONOMIA_ACERVO e o PADRAO
+  dele e a v1, de 12 subareas. O acervo esta na v2, de 22. Quem chamar catalogar_um de fora sem
+  `os.environ.setdefault("TAXONOMIA_ACERVO", "subareas_transportes_v2.json")` ANTES do import
+  recebe classe de outro vocabulario, e o indice descarta em silencio. Quatro scripts ja fazem
+  esse setdefault (refaz_secundaria, classificar_ocr_141, classificar_corrompidos,
+  classificar_sem_texto); o quinto que esquecer cai igual. Conserto de verdade, que e DECISAO DE
+  MATEUS: o padrao do catalogar_acervo.py passar a ser a v2, ou a variavel ser obrigatoria.
+- OCR, pendencia de TAXONOMIA do catalogo (07/12/2026): o unico pendente_ocr que resta,
+  'HCM2010/Applications Guide.pdf', nao espera OCR. E uma folha de capa de UMA pagina cujo
+  conteudo inteiro sao 120 caracteres que ja estavam la como camada de texto. Falta um estado tipo
+  "sem corpo" ou "capa avulsa" no catalogo; enquanto nao houver, ele fica rotulado errado.
 - OCR, pendencia aberta (06/12/2026): o OCRmyPDF rasterizou uma pagina de fonte fina e cinza clara
   em 1 BIT e o Tesseract devolveu lixo (109 caracteres); o mesmo Tesseract no PNG de 300 DPI da
   mesma pagina devolve 4.235 caracteres certos. Nao e deskew, nem rotate-pages, nem oversample, nem
@@ -127,6 +205,18 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   inteira (oito itens perdidos no braco do mistral). Corrigido so no arnes da bateria
   nuvem_llm_20261206. Decidir se a captura entra em `bench.gerar` ou se `llm.chamar_nuvem`
   passa a repetir `Timeout` como ja repete `ConnectionError`.
+- Ollama 0.40.19 NAO carrega o Apertus 1.5 (07/12/2026, tarefa apertus_20261207), e a correcao e
+  uma atualizacao de versao, que e DECISAO DE MATEUS porque o Ollama e compartilhado por todos os
+  papeis locais. Conferido em fonte independente, lendo o arquivo do upstream em cada build
+  fixado: o suporte entrou no llama.cpp em 01/12/2026 (commit a3f7cb2b9af0, PR #32880, build
+  b12910); o 0.40.19 instalado (commit de 26/11) fixa b12734, de 25/11, que nao tem
+  `n_vocab_out_impl`; o 0.40.20 (commit de 03/12) fixa b12910, que tem. Os dois Modelfile prontos
+  e os tres GGUF (31,8 GB) ficam em /mnt/nvme_lexar/apertus_20261207/ para o dia da atualizacao.
+  O modelo foi REMOVIDO do Ollama de proposito: entrada que falha ao carregar e armadilha para a
+  proxima sessao. Decidir tambem se os 17,2 GB do GGUF bf16 ficam (so servem para requantizar).
+- config/papeis.json NAO foi tocado pelo Apertus de 07/12, de proposito: registrar candidato no
+  campo `teste` de um papel cujo runtime de producao nao carrega o modelo seria escrever promessa
+  que o ecossistema nao cumpre hoje. O registro ficou aqui e no relatorio.
 - Auditor (04/12): carbon low APLICADO como titular PROVISORIO e NAO validado em chamada real
   (402, credito pre-pago do AI Studio esgotado desde 20h50 de 03/12). Recarregar o credito; ler os
   pareceres de falso positivo por ler_pareceres.py (cerca de 20 chamadas) antes de promover titular
@@ -203,6 +293,84 @@ secao 5; (2) a primeira tentativa de medir dois papeis juntos pegou outra sessao
 Ollama das 10h38 as 10h48 e foi DESCARTADA, nao corrigida a mao. Nenhuma passada da suite caiu nessa
 janela, conferido pid por pid na telemetria. Relatorio em
 /media/mateus/DADOS_01/95 - TEMP/codigo_gptoss_20261207_RELATORIO.md.
+
+## apertus_20261207: Apertus 1.5 8B dos pesos oficiais, em GGUF, medido fora do Ollama
+LICENCA apache-2.0 (campo `license` do cartao na API do HF, nao em blog), com politica de uso
+aceitavel propria (USAGE_POLICY.pdf) que o cartao pede aceitar junto; acesso gated=auto, termos
+aceitos por Mateus em 26/11. Textos em licencas/ com sha256. O 70B ficou FORA por decisao de
+Mateus (72 GB, so caberia a ~2 bits, e o bolt 74B a 2 bits ja perdeu em 06/12).
+PROCEDENCIA: os pesos de 26/11 ainda estavam no cache do HF (18,4 GB), nao houve novo download. O
+sha256 dos 6 safetensors e IGUAL ao `oid` declarado pela API: 29 arquivos, 0 problemas
+(medicoes/conferencia_sha256.json). GGUF de terceiros NAO foram usados, como a especificacao
+exigia. DUAS CORRECOES DE REGISTRO: (1) os 8.903.547.555 do campo `safetensors` da API sao
+PARAMETROS (BF16 8.609.083.456 + F32 294.464.099), nao bytes; (2) a API MASCARA o hash declarado
+em chamada anonima a repositorio gated, o que virou a regra 13 da secao 5.
+CONVERSAO: arquitetura `Apertus1p5ForConditionalGeneration` SUPORTADA pelo llama.cpp de 07/12
+(commit 5c28615): vira a arquitetura `apertus`, com xIELU por camada e a chave nova
+`apertus.vocab_size_out`. Nada improvisado. GGUF bf16 17,2 GB com 324 tensores, nenhum de imagem,
+audio ou projetor: a conversao e SO DE TEXTO. Q8_0 9.160.473.856 bytes, Q4_K_M 5.375.114.496
+bytes; sha256 em gguf/SHA256SUMS.txt. Ambiente proprio da tarefa: venv 3.14 com torch 2.11+cpu
+para converter, prefixo CUDA 12.9 por micromamba (o nvcc 12.4 do sistema nao conhece sm_120 da
+Blackwell, e faltava nvml.h), llama.cpp construido em CPU e em CUDA com o gcc 14 do proprio
+prefixo como compilador hospedeiro. Nada instalado em env_transporte, nos env de bateria ou no
+sistema.
+O BLOQUEIO, que e o achado principal: o Ollama 0.40.19 recusa o GGUF com
+`check_tensor_dims: tensor 'output.weight' has wrong shape; expected 4096, 266752, got 4096,
+131072`. O Apertus 1.5 tem vocabulario de ENTRADA de 266.752 e de SAIDA de 131.072 (a diferenca
+sao os ids reservados de imagem e audio); a libllama do 0.40.19 nao tem a cadeia `vocab_size_out`
+e dimensiona a saida pela entrada. Datas e versoes na secao 7. A medicao seguiu pelo runtime que
+suporta, `llama-server`, com UMA placa (CUDA_VISIBLE_DEVICES=1), --flash-attn on e cache de KV
+q8_0, que sao as opcoes do Ollama de producao desta maquina. Uma placa so porque a pergunta era
+cabimento em 12 GB e porque o Ollama poe tudo na placa 1 quando cabe. O bench.py NAO foi tocado:
+o arnes.py da pasta da tarefa importa dele itens, gabaritos, conferidores, orcamento de saida e
+ctx por suite.
+TEMPLATE, onde uma conversao morre em silencio: o chat_template.jinja oficial renderizado aqui e
+IDENTICO byte a byte ao que o proprio /apply-template do llama-server devolve
+(medicoes/conferencia_template.json). Tres detalhes que nao dao erro e estragam tudo: (1) o bloco
+<|developer_start|>Deliberation: ...<|developer_end|> e OBRIGATORIO no template oficial, e e onde
+o modelo le se deve deliberar; (2) o template comeca com {{ bos_token }} e o GGUF declara
+add_bos_token=true, logo deixar o '<s>' no texto da BOS DUPLICADO, que e silencioso; (3) o modelo
+tem TRES tokens de fim (2, 68 e 72) e o GGUF carrega um como eos, com o proprio servidor avisando
+`special_eot_id is not in special_eog_ids`: sem parada explicita ele nao para no
+<|assistant_end|>.
+CONDICAO DE RACIOCINIO: neste modelo o pensamento vem do argumento `enable_thinking` do template e
+NAO de um campo do servidor, logo `think:false` do bench e "sem o campo" da producao dao o MESMO
+prompt, e a distincao que atormentou as baterias de 06 e 07/12 nao existe aqui. ACHADO: o endpoint
+de chat do llama.cpp liga o pensamento POR PADRAO neste modelo (Deliberation: enabled), ao
+contrario do padrao do cartao. E pensar PIORA: 4/8 em raciocinio a 94,4 s de p90 por item contra
+5/8 a 12,7 s sem pensar.
+POR QUE REPROVOU, medido item a item e nao por impressao: `resumo_corredor` cai SO por tamanho
+(421 caracteres no Q8_0 e 494 no Q4_K_M, limite de 400), com os dois numeros obrigatorios citados,
+sem travessao e em portugues; `reescrita_formal` cai no Q8_0 por OMITIR o numero 40 e o Q4_K_M
+mantem os tres e passa, ou seja o 9/11 contra 10/11 entre as quantizacoes e UM numero esquecido,
+nao qualidade. Em raciocinio ele erra `bpr` (que o titular tambem erra) mais `valor_tempo` e
+`logit_bin`, que o titular ACERTA; no logit_bin a resposta foi 0,6006 em vez de 0,4013, que e o
+complemento, isto e a probabilidade do carro em vez da do onibus. Em doc acerta so `marcadores` e
+erra os TRES itens de citacao de pagina em PDF real, nas duas quantizacoes, igual ao 1/4 que ele
+tirou em 26/11 por outro caminho.
+A MEDICAO DE 26/11 NAO E COMPARAVEL com esta, e isso estava declarado antes de medir: mudaram ao
+mesmo tempo a quantizacao (bitsandbytes int8 contra GGUF Q8_0), o runtime e o caminho de prompt. O
+doc bate exatamente (1/4 nos dois) e o raciocinio subiu de 3/8 para 5/8; a diferenca NAO e
+atribuivel a quantizacao. O template nao explica: o servidor de 26/11 tambem usava o
+apply_chat_template oficial, conferido no codigo.
+AUDIO E IMAGEM: nao se aplicam por este caminho, e isto foi conferido de tres maneiras, nao
+suposto: os pesos do tokenizador de imagem e do wavtokenizer nao entram na conversao; o GGUF nao
+tem nenhum tensor de imagem, audio ou projetor; e o `tools/mtmd` do llama.cpp nao conhece
+apertus1p5. Hoje audio e imagem do Apertus 1.5 so existem pelo transformers, que e justamente o
+que a pergunta opcional de Mateus excluia. O que existe sobre audio continua sendo a amostra de
+UM audio de 26/11.
+RESPOSTA A PERGUNTA DO WINDOWS (RTX 3060 12 GB): CABE com folga nas duas quantizacoes (8.400 e
+5.312 MiB com ctx 8192, contra o corte de 11.264 MiB fixado antes) e COMPETE EM ACERTO na
+leve_estruturada (28/28 nas 3 passadas, igual ao e4b e ao qwen3:14b), mas PERDE EM RITMO: p90 de
+2,2 s por item no Q4_K_M contra 0,9 s do e4b, acima do limite de 50% do criterio. Na suite leve
+empata com o e4b em 10/11, cada um errando um item diferente. TRES RESSALVAS: a medida saiu de uma
+5060 Ti e o tok/s NAO se transporta para a 3060 (la sera mais lento, logo a desvantagem aumenta);
+o e4b foi medido pelo Ollama e o Apertus pelo llama-server; e a leve_estruturada esta NO TETO,
+onde 28/28 e ausencia de erro e nao vitoria.
+RESULTADO E RECOMENDACAO: ver secao 4 e medicoes/QUADRO.md. NAO promover em nenhum papel; fica
+CANDIDATO REGISTRADO. O que precisaria ser verdade para mudar: empatar com o titular em
+raciocinio E em doc, nao so na suite que esta no teto. Relatorio didatico em
+/media/mateus/DADOS_01/95 - TEMP/apertus_20261207_RELATORIO.md.
 
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)
