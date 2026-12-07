@@ -51,6 +51,12 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   Google fica 15% a 18% acima. Secao "CONCLUSAO CONSOLIDADA TRES FONTES".
 - Recuperacao no Anuario DER-PR: texto com OCR, pagina certa em 1o em 50% e no top 5 em 75%; combinado com o
   modelo visual, 43% e 83% (nao atingiu o criterio). Um documento so.
+- OCR do acervo, 06/12/2026: nos digitalizados que faltam (30 paginas, 16 documentos, referencia
+  transcrita a mao), a receita atual (OCRmyPDF por+eng 300 DPI + Tesseract) tem CER mediano 0,070
+  contra 0,126 do nemotron-ocr-v2 local, e vence em 21 das 31 paginas. O nemotron e 17x mais rapido
+  (0,161 s contra 2,75 s por pagina) e cabe em 1,9 GB de VRAM (3,6 GB no NVML), mas erra a ORDEM DE
+  LEITURA em pagina de duas colunas: reconhecendo so a palavra, sem ordem, o F1 e 0,874 contra 0,908.
+  Acento nao diferencia (CER com e sem acento igual nos dois). Secao "ocrv2_20261206".
 - Ressalva que acompanha QUALQUER numero acima: o desenho e as condicoes da secao de origem.
 
 ## 5. Regras de metodo (cada uma nasceu de um erro registrado no diario)
@@ -85,6 +91,20 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   semaforico da Transalvador a pedir; direction_id ausente no GTFS da RMS, o que impede cobertura por sentido, e
   entra na mesma carta a SEMOB que ja pede o OT TRANS; decisao de Mateus sobre PUBLICAR a tabela de concordancia
   com a HERE, por causa da ambiguidade entre as alineas 6.4 g) e 6.4 j) dos termos dela.
+- OCR do acervo (06/12/2026, tarefa ocrv2_20261206): duas correcoes prontas e TESTADAS esperando
+  aval, em /mnt/nvme_lexar/propostas_ecossistema/ (nao apliquei: codigo de producao compartilhado).
+  (a) converter.py devolve ZERO texto, sem erro, em PDF so de vetor, porque o OCRmyPDF pula a pagina
+  e sai com codigo 0; o _ocr so tenta --force-ocr no codigo 6. Sao 23 dos 106 documentos que faltam,
+  todos PP-DE-F07-* do DER-SP; com --force-ocr a pagina devolve 4.920 caracteres em vez de zero.
+  (b) catalogar_acervo.py le so as 3 primeiras paginas: 32 dos 138 marcados pendente_ocr JA TEM
+  camada de texto legivel. A fila real e de 106, nao 138. A correcao recupera 32 de 32 sem falso
+  positivo nos 106. Decisao de Mateus: aplicar as duas, e se o nemotron-ocr entra como segunda
+  opiniao (nao como padrao; o padrao NAO deve trocar hoje). Relatorio em
+  /media/mateus/DADOS_01/95 - TEMP/ocrv2_20261206_RELATORIO.md.
+- OCR, pendencia aberta (06/12/2026): o OCRmyPDF rasterizou uma pagina de fonte fina e cinza clara
+  em 1 BIT e o Tesseract devolveu lixo (109 caracteres); o mesmo Tesseract no PNG de 300 DPI da
+  mesma pagina devolve 4.235 caracteres certos. Nao e deskew, nem rotate-pages, nem oversample, nem
+  tesseract-thresholding (testados um a um). Falta contar quantas paginas do acervo caem nisso.
 - Auditor (04/12): carbon low APLICADO como titular PROVISORIO e NAO validado em chamada real
   (402, credito pre-pago do AI Studio esgotado desde 20h50 de 03/12). Recarregar o credito; ler os
   pareceres de falso positivo por ler_pareceres.py (cerca de 20 chamadas) antes de promover titular
@@ -98,6 +118,35 @@ Desktop e servidores MCP), Zurich e geneve (notebooks de lote, SEM credencial e 
   preencher CRITERIOS_PUBLICOS, hoje vazia; e verificar os 5 controles da suite auditoria2 por caminho independente,
   porque 2 deles tinham defeito real achado pelo proprio auditor e enquanto isso nao for feito a metade de falso
   positivo daquela suite nao e interpretavel.
+
+## ocrv2_20261206: nemotron-ocr-v2 local contra o Tesseract no que falta de OCR no acervo
+LICENCA: peso aberto no Hugging Face (nvidia/nemotron-ocr-v2), NVIDIA Open Model License, "Models are
+commercially usable", codigo Apache 2.0. NAO exige NVIDIA AI Enterprise e NAO precisou do contentor
+NIM: nenhum contentor novo entrou no Docker. Se um dia for redistribuido, a licenca pede repassar o
+texto e um arquivo Notice com "Licensed by NVIDIA Corporation under the NVIDIA Open Model License".
+INSTALACAO (custou tempo, fica registrada): o pacote exige Python 3.12 exato e compila extensao
+CUDA na instalacao. O nvcc 12.4 do sistema nao conhece sm_120 da Blackwell; e a glibc 2.43 do Ubuntu
+26 briga com os cabecalhos do CUDA em cospi, sinpi e rsqrt (testei CUDA 12.8, 12.9 e 13.0, todos
+quebram). O que funcionou: venv 3.12 proprio da tarefa, torch 2.9.1+cu128, nvcc 12.9 do conda-forge
+num prefixo local e gcc 13 compilando contra o sysroot glibc 2.39 do conda-forge. Receita em
+/mnt/nvme_lexar/ocrv2_20261206/ambiente.sh. Nada foi instalado em env_nemotron_*, env_colpali ou
+env_transporte.
+METODO: 16 documentos estratificados (idioma, natureza, densidade da digitalizacao) entre os 106 que
+realmente nao tem texto, 2 paginas por documento, copiados do disco local com sha256 conferido.
+Referencia por leitura do PDF original, nunca por um dos bracos. Mais 3 documentos de calibracao com
+camada de texto do editor, que servem de referencia objetiva.
+MEDIDA DO INSTRUMENTO, a parte mais util: a propria transcricao manual tem CER 0,004 em prosa e
+0,199 em pagina de tabela densa, e nessa segunda o F1 de palavra entre as duas versoes e 0,894. Ou
+seja, quase toda a diferenca e de ORDEM, nao de leitura. Regra que fica: diferenca de CER menor que
+~0,2 em pagina com tabela nao e interpretavel, e comparacao de OCR precisa de uma medida que ignore
+a ordem de leitura (F1 de palavra) ao lado do CER.
+RESULTADO: ver secao 4. Recomendacao: NAO trocar o motor padrao do converter.py. O que precisaria ser
+verdade para trocar: o nemotron empatar no F1 de palavra sem ordem E resolver a ordem de leitura em
+pagina de duas colunas.
+ONDE O NEMOTRON GANHA: tabela girada 90 graus (CER 0,731 contra 0,187), questionario com linha de
+preenchimento (0,469 contra 0,167), diagrama de fluxo (0,186 contra 0,085) e a pagina de fonte clara
+do defeito de 1 bit. ONDE PERDE FEIO: Diario Oficial em 5 colunas (0,515 contra 0,908) e desenho de
+engenharia (189 caracteres; quem resolve o desenho e o --force-ocr do Tesseract, nao ele).
 
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)
