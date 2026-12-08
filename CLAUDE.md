@@ -6181,3 +6181,12 @@ desaparece na outra nao sustenta troca de titular.
 LICAO DE PROCESSO (mesmo erro registrado por outra sessao em 06/12 21h32): esta sessao tambem encerrou o
 turno com bateria em segundo plano e foi morta no meio. Na retomada nada foi costurado: as corridas que
 faltavam foram rodadas inteiras, em laco acompanhado dentro do mesmo turno.
+
+## 07/12/2026: Tailscale 1.106.4 nas quatro maquinas
+Ubuntu (apt, sudo do Mateus), Windows (tailscale update --yes, assinatura e authenticode conferidos),
+Zurich e geneve (dnf via systemd-run, para a atualizacao sobreviver a queda da sessao ssh). O geneve
+instalava pelo repositorio do Fedora (parado em 1.102.5): passou ao repositorio oficial
+pkgs.tailscale.com/stable/fedora, como o Zurich. A ponte cai por ~1 a 3 min durante a troca no Windows.
+Funnel ligado na Ubuntu desde 07/12 21h12 (https://mateus-ryzen.tail6f0419.ts.net -> 127.0.0.1:8787,
+conteiner contagem_manual_porta do C40, com login em /entrar): unica porta da Ubuntu exposta a internet.
+O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido em 0.40.19).
