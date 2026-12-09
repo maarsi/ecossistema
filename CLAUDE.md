@@ -6202,3 +6202,20 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   (3,18 GB), geracao 83 a 87 tok/s, resposta quente 0,4 s (antes ~0,7 s na GTX 1650). Duas medicoes, mesmo prompt curto.
 - PENDENTE: (1) conferir a etiqueta da fonte do XPS 8930 (a 3060 pede ~170 W e conector PCIe 8 pinos) e observar sob carga
   sustentada; (2) com 12 GB, avaliar por bateria um modelo maior para o papel leve-windows (cabe um 8B-14B quantizado).
+
+## 09/12/2026: atualizacao do Ubuntu, etapa 1 (sem driver e sem kernel)
+- Snapshot Timeshift `2026-12-09_19-52-16` (ondemand, "antes do apt 09-12-2026") antes do apt.
+- DEFEITO DO TIMESHIFT 25.12.4: a 1a tentativa (19:40) copiou tudo (rsync saiu 0) e abortou no pos-processamento
+  com "rsync-log-changes: File exists" + "double free or corruption". Snapshot ficou sem info.json (nao listado),
+  disco /dev/sda1 ficou montado e o --list respondeu "Failed to remove directory". Remedio que funcionou: umount do
+  resto, montar sda1 a mao, `rm -rf` SO da pasta do snapshot falho, e repetir o --create (deu certo em 542 s).
+  O "Failed to remove directory / Ret=256" no fim continua aparecendo mesmo com sucesso: inofensivo, investigar.
+  LICAO: encadear o apt com && depois do timeshift protegeu o sistema, nada rodou sem snapshot.
+- apt: 91 atualizados + 2 novos (libllvm22, libz3-4), entre eles libc6 2.43-2ubuntu2.8, dbus, apt 3.2.2, mesa 26.2.4,
+  cups, qemu, sssd, sudo-rs, claude-desktop 18.57950.1, code 1.150. snap core24 atualizado.
+- Retidos por apt-mark hold: os 24 pacotes de driver NVIDIA (595.99 -> 595.112) e kernel (7.0.0-44 -> 48).
+  Mais 12 pacotes GNOME/mutter aguardando faseamento da Canonical (nao e falha).
+- Pos-verificacao: 4 sessoes do Claude Code seguiram rodando, as 2 GPUs intactas (driver 595.99.02), ollama e
+  tailscaled ativos. reboot-required pedido por dbus e libc6.
+- ETAPA 2 PENDENTE (quando as sessoes terminarem): apt-mark unhold dos 24, apt upgrade, reiniciar (cobre tambem
+  dbus e libc6), conferir as 2 GPUs, gpu-ajustes.service, Ollama e Tailscale.
