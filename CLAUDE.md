@@ -6190,3 +6190,15 @@ pkgs.tailscale.com/stable/fedora, como o Zurich. A ponte cai por ~1 a 3 min dura
 Funnel ligado na Ubuntu desde 07/12 21h12 (https://mateus-ryzen.tail6f0419.ts.net -> 127.0.0.1:8787,
 conteiner contagem_manual_porta do C40, com login em /entrar): unica porta da Ubuntu exposta a internet.
 O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido em 0.40.19).
+
+## 09/12/2026: RTX 3060 12 GB instalada no Duebendorf (Windows)
+- Mancer RTX 3060 Heimdall V2 12 GB no lugar da GTX 1650. Driver NVIDIA Studio 621.47 (CUDA UMD 13.5), instalacao limpa.
+  Repouso: 49 C, 13 W de 170 W. Monitor ligado na 3060 (Disp.A On); Intel UHD 630 segue ativa no Gerenciador.
+- O Ollama 0.40.21 do Windows ficou sem `llama-server.exe` depois do reinicio (atualizacao automatica interrompida ou
+  quarentena do Norton, nao apurado). Resolvido reinstalando por cima pelo OllamaSetup.exe; modelos em H:\ollama\models intactos.
+- PRIMEIRA chamada em placa nova leva ~80 s (prompt eval de 56 s para 26 tokens): compilacao unica dos kernels para a
+  arquitetura nova. Nao e defeito; nao medir desempenho na primeira chamada.
+- Medido pela rede (Ubuntu -> 100.119.22.38:11434), qwen3:4b-instruct-2507-q4_K_M (papel leve-windows): 100% em VRAM
+  (3,18 GB), geracao 83 a 87 tok/s, resposta quente 0,4 s (antes ~0,7 s na GTX 1650). Duas medicoes, mesmo prompt curto.
+- PENDENTE: (1) conferir a etiqueta da fonte do XPS 8930 (a 3060 pede ~170 W e conector PCIe 8 pinos) e observar sob carga
+  sustentada; (2) com 12 GB, avaliar por bateria um modelo maior para o papel leve-windows (cabe um 8B-14B quantizado).
