@@ -6264,3 +6264,17 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   notebooks), WSL 3.0.5 (pode afetar a VM do Claude Desktop), Python Launcher (desnecessario).
 - Claude Code nativo instalado no Windows: 2.1.341 em C:\Users\mateu\.local\bin\claude.exe, auto-update ligado,
   `claude doctor` sem problemas (API 200, login 200). NODE_EXTRA_CA_CERTS definido na maquina.
+
+## 10/12/2026: agente Claude Code do Windows para o PTV Visum (C40 Salvador), instalado
+- Pasta: D:\13 - MOBILIDADE URBANA\2026-2027 C40 Salvador\10_Rede\VISUM_C40 (a Ubuntu ve em /media/mateus/DADOS_01/...).
+  Arquivos de configuracao gravados por esta conversa: CLAUDE.md (regras do agente), lanca_agente_visum.ps1 (lancador
+  destacado, log em logs\, retoma ate 3 vezes sem FIM/PAROU_ADENDO, trava de agente unico por PID),
+  scripts\V00_teste_com.py.
+- Python do agente: C:\Users\mateu\venvs\visum (3.12.10, 64 bits; pywin32, pandas, numpy). Ambiente proprio, separado
+  dos venvs dos servidores MCP (que tem o pino mcp<2).
+- ACHADO: a maquina tem SO o PTV Visum 2027 e o Vissim 2027. O Visum 2026 foi desinstalado e deixou o ProgID
+  Visum.Visum.26 orfao no registro ("Class not registered"). COM funciona com Visum.Visum.27 (270002, 21 s para abrir).
+  .ver gravado no 2027 nao abre no 2026: entrega a terceiros com 2026 exige outro formato. ADENDO_V01 e os requisitos
+  ainda dizem "2026" e devem ser corrigidos na conversa do C40.
+- Divisao de conversas (Mateus, 10/12): CLAUDE CONFIGURACAO so instala e configura; lancamento do agente e todo
+  trabalho de rede ficam na conversa "CITATIS / MOBILIDADE URBANA / C40 SALVADOR".
