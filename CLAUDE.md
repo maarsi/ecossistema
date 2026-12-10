@@ -6233,3 +6233,17 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - "Differences between built and installed modules" no dkms status e normal: o modulo carregado e o do pacote
   oficial da Ubuntu (modinfo: /lib/modules/7.0.0-48-generic/kernel/nvidia-595-open/nvidia.ko, 595.112.07).
 - Restam 15 pacotes GNOME/ldap em faseamento da Canonical e itens para `apt autoremove` (kernel 43, firmware 595.99).
+
+## 10/12/2026: Maritaca AI (Sabia) entra como provedor CANDIDATO, sem papel
+- Mateus assinou o plano Pro. Chave MARITACA_API_KEY em ~/TransportMCP/.env (600), digital 579abb093447.
+  Transferida pelo procedimento cifrado: par RSA-3072 efemero na Ubuntu (DER b23731d758cd), cifragem OAEP-SHA256
+  na VM da Duebendorf lendo o arquivo, so a cifra no chat, digital conferida nas duas pontas, par destruido.
+  O arquivo D:\95 - TEMP\maritaca_api_key.txt foi APAGADO depois (permissao de exclusao concedida por Mateus).
+- API compativel com OpenAI: base https://chat.maritaca.ai/api. Modelos vistos em /models (10/12):
+  sabia-4, S5, S5-br-sp, S5-nano, sabia-4-br-sp, sabia-4-thinking(-br-sp), sabiazinho-4(-br-sp).
+  Sufixo br-sp = inferencia em data center de Sao Paulo. Retencao na API: 30 dias, sem treino (pagina oficial).
+- Testada em INFERENCIA: S5 HTTP 200 em 1,0 s, resposta correta em PT-BR; 205 tokens de saida, dos quais 116 de
+  raciocinio (modelo de raciocinio: nao usar max_tokens baixo, mesma licao do Gemini e do Kimi).
+- Fronteira de dados inalterada: e nuvem, recebe so material publico ou sintetico, mesmo com br-sp.
+- PENDENTE: entrar na tabela PROVEDORES_OPENAI do bin/llm.py e passar por bateria (itens de direito
+  administrativo e regulacao de transporte com gabarito, contra Kimi, Gemini e DeepSeek), com estimativa de custo antes.
