@@ -6219,3 +6219,17 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   tailscaled ativos. reboot-required pedido por dbus e libc6.
 - ETAPA 2 PENDENTE (quando as sessoes terminarem): apt-mark unhold dos 24, apt upgrade, reiniciar (cobre tambem
   dbus e libc6), conferir as 2 GPUs, gpu-ajustes.service, Ollama e Tailscale.
+
+## 10/12/2026: atualizacao do Ubuntu, etapa 2 (driver e kernel) CONCLUIDA
+- Sessoes do C40 encerradas por ordem de Mateus antes do reinicio (claude -p 473914, relanca_tarefa.sh 473909 e a
+  sessao que ele relancou, 1417099). Retomar: rodar de novo o relanca_tarefa.sh do ADENDO_15 de c40_matrizes.
+- LICAO: o relanca_tarefa.sh relanca a sessao quando ela cai. Para parar, matar o SCRIPT-MAE e depois o filho novo.
+- LICAO: `apt upgrade` NAO instala pacote novo; o driver NVIDIA 595.112 exigia o pacote novo
+  linux-modules-nvidia-595-open-7.0.0-48-generic e ficou "Nao atualizando" mesmo destravado. Resolveu
+  `apt full-upgrade` (simulado antes com `apt-get -s full-upgrade`: so removia o modulo do kernel 43).
+- Resultado conferido apos reinicio: kernel 7.0.0-48-generic; as 2 RTX 5060 Ti em driver 595.112.07,
+  persistence Enabled, limite 160 W (gpu-ajustes ativo); Ollama 0.40.19 respondendo (qwen3:14b, carga nas 2 GPUs);
+  torch CUDA ok (2 GPUs, CUDA 13.0); tailscaled e syncthing ativos; nenhum servico com falha; reboot-required limpo.
+- "Differences between built and installed modules" no dkms status e normal: o modulo carregado e o do pacote
+  oficial da Ubuntu (modinfo: /lib/modules/7.0.0-48-generic/kernel/nvidia-595-open/nvidia.ko, 595.112.07).
+- Restam 15 pacotes GNOME/ldap em faseamento da Canonical e itens para `apt autoremove` (kernel 43, firmware 595.99).
