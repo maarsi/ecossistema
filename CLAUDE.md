@@ -6247,3 +6247,20 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - Fronteira de dados inalterada: e nuvem, recebe so material publico ou sintetico, mesmo com br-sp.
 - PENDENTE: entrar na tabela PROVEDORES_OPENAI do bin/llm.py e passar por bateria (itens de direito
   administrativo e regulacao de transporte com gabarito, contra Kimi, Gemini e DeepSeek), com estimativa de custo antes.
+
+## 10/12/2026: atualizacoes do Windows (Duebendorf) e Claude Code nativo no Windows
+- winget: Acrobat, DocuSign PKI, Git, ASP.NET Core e Desktop Runtime 10.0.16, Proton Mail Bridge e Wacom em dia.
+  Proton Pass 1.45 exigiu desinstalar a versao antiga (tecnologia de instalador diferente; o winget recusa remover
+  pacote de escopo de usuario rodando como administrador; o desinstalador falhou, saiu por Configuracoes > Aplicativos).
+- PowerShell 7.7.1: o pacote do winget agora e MSIX e o `upgrade` nao enxergava o 7.6.11 (MSI). `winget install`
+  instalou o MSIX ao lado; o 7.6.11 foi removido depois de conferir que nenhuma tarefa agendada, config do Claude
+  Desktop, do Terminal ou servidor MCP apontava para C:\Program Files\PowerShell\7.
+- Veeam Agent 13.2.0.151 (Free). Backup manual em 10/12 antes da atualizacao (o unico ponto anterior era de 21/11).
+  Componentes da midia de recuperacao atualizados; ISO salvo fora do C:. NUNCA criar a midia no H:\ (apaga o disco,
+  onde ficam os modelos do Ollama). Job DUEBENDORF_Windows agora DIARIO as 04:00, roda ao ligar se perdeu o horario,
+  7 pontos, destino G:\6. BACKUP.
+  LACUNAS ABERTAS: so o C: e protegido (D:, G:, H: fora) e o destino e disco interno da mesma maquina.
+- Adiados de proposito: CodeMeter (licenca PTV, so sem prazo de Vissim), Syncthing 2.2.0 (junto com Ubuntu e
+  notebooks), WSL 3.0.5 (pode afetar a VM do Claude Desktop), Python Launcher (desnecessario).
+- Claude Code nativo instalado no Windows: 2.1.341 em C:\Users\mateu\.local\bin\claude.exe, auto-update ligado,
+  `claude doctor` sem problemas (API 200, login 200). NODE_EXTRA_CA_CERTS definido na maquina.
