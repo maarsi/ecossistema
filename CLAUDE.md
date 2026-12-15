@@ -6266,7 +6266,7 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   `claude doctor` sem problemas (API 200, login 200). NODE_EXTRA_CA_CERTS definido na maquina.
 
 ## 10/12/2026: agente Claude Code do Windows para o PTV Visum (C40 Salvador), instalado
-- Pasta: D:\13 - MOBILIDADE URBANA\2026-2027 C40 Salvador\10_Rede\VISUM_C40 (a Ubuntu ve em /media/mateus/DADOS_01/...).
+- Pasta: D:\13 - MOBILIDADE URBANA\2026-2027 C40 Salvador\04_REDE\VISUM_C40 (a Ubuntu ve em /media/mateus/DADOS_01/...).
   Arquivos de configuracao gravados por esta conversa: CLAUDE.md (regras do agente), lanca_agente_visum.ps1 (lancador
   destacado, log em logs\, retoma ate 3 vezes sem FIM/PAROU_ADENDO, trava de agente unico por PID),
   scripts\V00_teste_com.py.
@@ -6278,3 +6278,15 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   ainda dizem "2026" e devem ser corrigidos na conversa do C40.
 - Divisao de conversas (Mateus, 10/12): CLAUDE CONFIGURACAO so instala e configura; lancamento do agente e todo
   trabalho de rede ficam na conversa "CITATIS / MOBILIDADE URBANA / C40 SALVADOR".
+
+## 15/12/2026: GPU 0 caiu do barramento (Xid 79) e ventoinha da GPU 1 travada por fio
+- Leitura 12h33, as duas a 100%: GPU 0 (slot de cima, 01:00.0) 86 C com ventoinha 95% e ~21 s acumulados de
+  HW Thermal Slowdown; GPU 1 (04:00.0) com ventoinha lida 0%. CPU Tctl 90-95 C; so 1 ventoinha de gabinete com rpm.
+- Causa da GPU 1: um fio prendia a ventoinha; Mateus soltou e ela foi a 52% (67 C a 148 W).
+- 12h40min31s: Xid 79 "GPU has fallen off the bus" na GPU 0, durante a mexida no gabinete. Placa so volta com
+  desligar e religar. Sessoes do C40 paradas pelos PIDs (relancadores primeiro), maquina desligada, cabos conferidos.
+- Apos religar (13h48): as 2 GPUs presentes, 160 W, persistence Enabled, nenhum Xid no boot. Sessoes relancadas 13h56
+  (c40_matrizes ADENDO_27 e c40_sentido ADENDO_04).
+- PENDENTE: fluxo de ar do gabinete (GPU de cima e CPU quentes). Se a GPU 0 voltar a passar de ~83 C sob carga,
+  baixar o limite dela para ~140 W.
+- LICAO: mexer no gabinete com as GPUs em carga derrubou uma placa. Antes de abrir o gabinete, parar as cargas.
