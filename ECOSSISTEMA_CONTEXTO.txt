@@ -1,0 +1,580 @@
+===============================================================================
+ECOSSISTEMA DE TRABALHO DE MATEUS (CITATIS ENGENHARIA)
+Maquinas, rede, modelos de IA, ferramentas e regras de uso
+Versao de 20/12/2026. Fonte viva: ~/ecossistema/CLAUDE.md e ~/ecossistema/FERRAMENTAS.md
+(workstation Ubuntu), versionados em github.com/maarsi/ecossistema (privado).
+===============================================================================
+
+COMO USAR ESTE ARQUIVO
+Este texto e colado no inicio de cada projeto ou conversa para que o assistente
+saiba o que existe, para que serve cada peca e quais regras valem. Ele descreve
+o ecossistema; nao contem credencial, dado de cliente nem endereco de rede.
+Quando algo aqui divergir do estado real da maquina, vale o estado real:
+conferir com ~/ecossistema/bin/inventario.py --resumo na workstation Ubuntu.
+
+Indice
+  1. Quem trabalha e como as decisoes sao tomadas
+  2. Visao geral: quem faz o que
+  3. Maquinas (hardware, sistema, capacidade medida)
+  4. Rede, sincronizacao e copias de seguranca
+  5. Modelos de IA: papeis titulares, locais e de nuvem
+  6. Outras IAs e assistentes em uso
+  7. Ferramentas de modelagem de transportes e otimizacao
+  8. Ferramentas de dados, banco e geoprocessamento
+  9. Ferramentas de documentos, acervo e midia
+ 10. Infraestrutura (servicos, conteineres, servidores MCP)
+ 11. Onde ficam os dados e os arquivos
+ 12. Regra de roteamento: onde executar cada tipo de tarefa
+ 13. Regras de seguranca e confidencialidade
+ 14. Regras de metodo e de verificacao
+ 15. Procedimentos operacionais padrao
+ 16. Limites conhecidos e armadilhas ja vividas
+ 17. Pendencias abertas de infraestrutura
+
+
+-------------------------------------------------------------------------------
+1. QUEM TRABALHA E COMO AS DECISOES SAO TOMADAS
+-------------------------------------------------------------------------------
+
+Mateus Araujo e Silva: engenheiro civil, mestre e doutor em Engenharia de
+Transportes, unico funcionario da CITATIS Engenharia (consultoria). Coordenador
+tecnico dos projetos de transportes da FUNDACE. Trabalha em modelagem de
+demanda, trafego, redes de transporte, logistica, avaliacao economico-financeira
+de concessoes, pesquisas de campo e relatorios tecnicos.
+
+Forma de trabalho:
+- Mateus decide nos pontos de bifurcacao; o assistente executa com autonomia
+  tudo o que puder, sem pedir confirmacao a cada passo.
+- Decisoes durante o trabalho vem como pergunta de multipla escolha, com as
+  alternativas sugeridas.
+- Tom de parceria, sem hierarquia: o que depende de Mateus vem como pedido ou
+  pergunta; discordancia vem como fato, risco e sugestao.
+- Portugues do Brasil, sem travessao (em dash). Chamar de "Mateus", sem titulos.
+- Textos tecnicos detalhados e didaticos. Procedimentos manuais: uma etapa por
+  vez, so a seguinte depois que a anterior terminar.
+- Quando ha varias frentes, disparar os processos em paralelo.
+- Upgrade de maquina e atualizacao de software ficam na conversa
+  "CLAUDE CONFIGURACAO", nunca nas conversas de projeto.
+
+
+-------------------------------------------------------------------------------
+2. VISAO GERAL: QUEM FAZ O QUE
+-------------------------------------------------------------------------------
+
+  MATEUS (Windows duebendorf, Claude Desktop e Claude Code)
+     decide, critica, aprova, opera Visum, Vissim e Maptitude
+        |
+  CLAUDE NO CHAT (nuvem)
+     formulacao, metodo, critica de premissa, redacao, codigo curto,
+     decisao de rota; NAO processa dado sigiloso bruto
+        |  ponte MCP (ferramentas ollama-remote e outras)
+        v
+  WORKSTATION UBUNTU mateus-ryzen (centro de processamento)
+     GPU, modelos locais, credenciais de API, servidores, bancos,
+     Claude Code para tarefas longas (agentes de projeto)
+        |  tailscale ssh
+        +--> NOTEBOOK geneve   (lotes de processamento em Python, sem GPU)
+        +--> NOTEBOOK Zurich   (lotes de processamento em Python, sem GPU)
+
+Regra de desempate: se a tarefa e pensar, o Claude no chat faz; se e
+processar, a Ubuntu faz; se e longa (acima de alguns minutos), o Claude Code
+da Ubuntu faz, como agente em segundo plano.
+
+
+-------------------------------------------------------------------------------
+3. MAQUINAS
+-------------------------------------------------------------------------------
+
+3.1 Workstation Ubuntu "mateus-ryzen" (centro de processamento)
+  Processador ......... AMD Ryzen 5 5600GT, 12 threads
+  Memoria ............. 61 GB
+  Placas de video ..... 2x NVIDIA RTX 5060 Ti 16 GB (32 GB de VRAM somada)
+                        limite de potencia: GPU 0 em 150 W, GPU 1 em 160 W
+                        (o minimo aceito por essa placa e 150 W)
+  Driver NVIDIA ....... 595.112 (modulo aberto)
+  Sistema ............. Ubuntu 26.04.1 LTS, kernel 7.0.0-48
+  Discos .............. NVMe local de trabalho em /mnt/nvme_lexar (~938 GB,
+                        cerca de 450 GB livres); raiz com ~390 GB livres;
+                        /media/mateus/DADOS_01 e um compartilhamento de REDE
+                        (CIFS sobre Tailscale) servido pelo Windows, NAO e disco
+                        local.
+  Capacidade medida ... 88.233 blocos/s em Python puro, 12 threads (13/11/2026)
+  Software principal .. Ollama 0.40, Claude Code, Docker, PostgreSQL 18,
+                        ambientes Python (ver secoes 7 a 9), R 4.5, QGIS 3.40,
+                        SUMO 1.25, Java 25
+  Funcao .............. todo processamento pesado, modelos de IA locais,
+                        credenciais de API, agentes do Claude Code dos projetos
+                        (C40 Salvador, Urucuia, outros), monitor das GPUs.
+  Ponto de atencao .... gabinete com ventilacao fraca: o processador ja chegou
+                        a 95,9 C com duas sessoes em paralelo (20/12/2026) e a
+                        GPU 0 (de cima) esquenta mais. Um vigia grava
+                        temperaturas a cada 15 s em /mnt/nvme_lexar/monitor_gpu.
+
+3.2 Windows "duebendorf" (Dell XPS 8930), estacao de Mateus
+  Placa de video ...... NVIDIA RTX 3060 12 GB (driver Studio)
+  Discos .............. C: sistema; D: DADOS_01 (3,6 TB, projetos; compartilhado
+                        com a Ubuntu); G: (backup e acervos); H: DADOS_04
+                        (modelos do Ollama em H:\ollama\models)
+  Software principal .. Claude Desktop (com os servidores MCP), Claude Code
+                        2.1.x, PTV Visum 2027, PTV Vissim 2027, Maptitude,
+                        Ollama leve, PowerShell 7.7, Python 3.12 (venv para COM
+                        do Visum em C:\Users\mateu\venvs\visum), Veeam Agent,
+                        Proton Pass, Acrobat
+  Funcao .............. interface de Mateus, softwares comerciais de modelagem
+                        (Visum, Vissim, Maptitude), ponte entre o chat e a Ubuntu,
+                        modelo leve local (papel leve-windows).
+  Licencas ............ o Visum e o Vissim ocupam a licenca enquanto um agente
+                        os controla por COM.
+
+3.3 Notebook "geneve" (Fedora 45)
+  Processador ......... Intel i3-N305, 8 nucleos
+  Memoria ............. 7,4 GB (este e o gargalo)
+  Capacidade medida ... 56.753 blocos/s
+  Ambiente ............ ~/venv_lote (Python com 41 pacotes, mesmas versoes do
+                        Zurich), cadeia de OCR completa (tesseract, ocrmypdf)
+  Funcao .............. peao de lote: tarefas repetitivas e independentes.
+  NAO tem ............. GPU NVIDIA, chave de API, dado de cliente bruto.
+
+3.4 Notebook "Zurich" (nome de rede: fedora; ASUS Vivobook 16 X1605ZA, Fedora 45)
+  Processador ......... Intel i7-1255U, 12 threads
+  Memoria ............. 16 GB
+  Capacidade medida ... 50.077 blocos/s (perde clock por limite de energia)
+  Ambiente ............ ~/venv_lote igual ao geneve, OCR completo; webcam MX Brio
+  Funcao .............. peao de lote e notebook de viagem de Mateus.
+  NAO tem ............. GPU NVIDIA, chave de API, dado de cliente bruto.
+  Observacao .......... em 18/12/2026 exigiu varios toques no botao para ligar;
+                        diagnostico: travamento antes do sistema e relogio
+                        interno zerado. Procedimento indicado: reset do
+                        controlador de energia (segurar o botao 40 s sem
+                        carregador). BIOS 316; existe a 317 (seguranca).
+
+Capacidade somada medida: os dois notebooks juntos equivalem a ~121% da
+workstation em processamento Python puro; o ecossistema todo, ~2,2 vezes.
+Isso so compensa para lotes que se dividem em pedacos independentes.
+
+
+-------------------------------------------------------------------------------
+4. REDE, SINCRONIZACAO E COPIAS DE SEGURANCA
+-------------------------------------------------------------------------------
+
+Tailscale ............ rede privada que liga Ubuntu, Windows e notebooks.
+                       Os notebooks aceitam "tailscale ssh" sem clique.
+Syncthing ............ a pasta ~/ecossistema da Ubuntu e a ORIGEM (somente
+                       envio); Windows, geneve e Zurich sao replicas (somente
+                       recebimento). Alterar sempre na Ubuntu. O .stignore impede
+                       que credenciais e lixo de execucao sejam replicados.
+GitHub ............... github.com/maarsi/ecossistema (privado): versao do
+                       ~/ecossistema, com lista de permissao no .gitignore.
+Google Drive ......... acessivel pelo rclone (remoto "gdrive") e montado na
+                       Ubuntu; contem copias de backup.
+Timeshift ............ retratos do sistema da Ubuntu (semanais e sob demanda,
+                       antes de atualizacoes).
+Veeam Agent .......... backup diario do disco C: do Windows as 04h00, para
+                       G:\6. BACKUP, 7 pontos de restauracao. Os discos D:, G: e
+                       H: nao entram nesse backup.
+
+
+-------------------------------------------------------------------------------
+5. MODELOS DE IA: PAPEIS
+-------------------------------------------------------------------------------
+
+Todo uso de modelo de IA pela Ubuntu passa pelo gateway bin/llm.py:
+  ~/env_transporte/bin/python ~/ecossistema/bin/llm.py --papel <nome> ...
+O gateway recusa em vez de truncar documento, separa local de nuvem (nuvem exige
+--nuvem) e aceita PDF, DOCX, PPTX, XLSX e imagem.
+Modelo novo so entra no ecossistema depois de vencer o titular na bateria de
+testes (bench/bench.py), com repeticao; diferenca de um item e empate tecnico.
+
+5.1 Papeis LOCAIS (rodam na Ubuntu; podem receber dado sigiloso)
+  doc ................ qwen3:14b
+                       Ler, extrair e resumir documentos, inclusive sigilosos;
+                       acima de ~30 paginas usar --partes.
+  doc-longo .......... gemma4:12b
+                       Documentos muito longos (100+ paginas) que estouram o doc.
+  codigo ............. gpt-oss:20b
+                       Rotinas longas e repetitivas que serao executadas e
+                       testadas em seguida.
+  raciocinio-local ... gemma4:31b
+                       Segunda opiniao sobre derivacao ou calculo com dado
+                       sigiloso.
+  conferencia ........ gemma4:31b
+                       Conferencia de calculo ou rotina critica antes do
+                       entregavel, sob demanda.
+  visao .............. qwen2.5vl:7b
+                       Leitura de graficos, tabelas, pranchas e mapas em imagem,
+                       inclusive sigilosos.
+  embeddings ......... qwen3-embedding:4b
+                       Vetores para o indice de busca do acervo; nao gera texto.
+  leve-windows ....... qwen3:4b-instruct (no Windows, RTX 3060)
+                       So tarefa leve e estruturada: classificar em lista fixa
+                       de categorias, sempre com formato de saida restrito.
+
+  Instalados sem papel titular: qwen3:30b-a3b (reserva) e
+  qwen2.5-coder:14b-fast (ATIVO NAO RECUPERAVEL: a tag saiu do registro; nunca
+  remover; ha backup em DADOS_01\99 - BACKUPS\modelos).
+
+5.2 Papeis de NUVEM (o conteudo sai da maquina: so material publico ou sintetico)
+  raciocinio-nuvem ... DeepSeek (deepseek-flash)
+                       Segunda opiniao conceitual e conferencia de calculo.
+  redacao-nuvem ...... DeepSeek (deepseek-flash)
+                       Sintese de texto publico longo; nao para redacao final.
+  visao-nuvem ........ DeepSeek (deepseek-flash)
+                       Leitura de imagem publica ou sintetica.
+  auditor-argon ...... Gemini (gemini-4-carbon)
+                       Auditoria de metodologia, fiscalizacao de codigo e prova
+                       por recalculo independente (--prova --referencia <n>).
+                       Obrigatorio antes de fechar entregavel tecnico.
+  doc-longo-argon .... Gemini (gemini-4-carbon)
+                       Documento publico grande demais ate para o doc-longo.
+  auditor-kimi ....... Kimi (kimi-k3), CANDIDATO, sem papel titular.
+                       Segunda opiniao de outra familia de modelo.
+
+5.3 Catalogo NVIDIA (build.nvidia.com)
+  A chave NVIDIA da acesso a 33 modelos por API (conferido em 20/12/2026),
+  entre eles nemotron-3.5 (embed 1b/8b, lightning 30b, super-vl 120b, bolt,
+  decision), kimi-k3.1-pro, qwen4-35b-a3b, glm-5.3, minimax-m3.1 e o
+  nemotron-3-ultra-550b. Parse e rerank do nemotron-3.5 so existem para baixar.
+  Ha uma bateria de testes pronta (ADENDO em /mnt/nvme_lexar/bateria_nvidia_20261220)
+  que roda sozinha quando o C40 ficar 60 min sem sessao; os papeis so mudam por
+  decisao de Mateus depois do relatorio.
+
+
+-------------------------------------------------------------------------------
+6. OUTRAS IAS E ASSISTENTES EM USO
+-------------------------------------------------------------------------------
+
+Claude (chat) ............. orquestracao, metodo, critica de premissas,
+                            redacao, revisao, decisao de rota.
+Claude Code (Ubuntu) ...... agentes de tarefas longas, rodando em segundo plano
+                            com relancador e arquivos STATUS.md/ADENDO_NN.md.
+                            Carrega ~/.claude/CLAUDE.md, que aponta para o
+                            catalogo FERRAMENTAS.md.
+Claude Code (Windows) ..... agente que controla o Visum por COM (projeto C40).
+Perplexity ................ pesquisa de dados ausentes, com fontes (servidor
+                            MCP proprio). Regra: dado ausente ou complementar,
+                            disparar a pesquisa no Perplexity.
+Maritaca (Sabia, plano Pro) apoio juridico e normativo em portugues (leis,
+                            portarias, pecas). Candidata, ainda sem bateria.
+Kimi ...................... servidor MCP kimi-assistant; documento longo
+                            publico; entrada de imagem e video.
+Manus ..................... usado para auditorias externas (ex.: rede rmsv35 do
+                            C40); exportador do acervo em bin/manus_export.py.
+LeapSpace (Elsevier) ...... pesquisa academica manual (deep research); nao
+                            automatizar.
+Lumo (Proton), Gemini, Grok, Notion IA, Kimi web .. usados por Mateus para
+                            segundas leituras; nao fazem parte da cadeia
+                            automatica.
+
+
+-------------------------------------------------------------------------------
+7. FERRAMENTAS DE MODELAGEM DE TRANSPORTES E OTIMIZACAO
+-------------------------------------------------------------------------------
+
+Ambiente Python principal: ~/env_transporte (Python 3.14)
+
+Biogeme 3.3 ............ estimacao de modelos de escolha discreta (logit
+                         multinomial, aninhado, mixed logit), preferencia
+                         declarada, divisao modal.
+xlogit ................. mixed logit acelerado.
+statsmodels 0.15 ....... regressao, series temporais, testes estatisticos.
+PyMC 6.3 ............... estimacao bayesiana.
+SciPy .................. otimizacao, interpolacao, estatistica.
+AequilibraE 1.7 ........ modelo de quatro etapas em Python: matrizes,
+                         distribuicao, alocacao, skims, Furness
+                         (tambem em ~/env_aequilibrae).
+r5py 1.1 ............... roteamento multimodal com GTFS (motor R5): matrizes de
+                         tempo de viagem, itinerarios, isocronas.
+r5r 2.5 (R) ............ mesmo motor R5, 6 vezes mais rapido, com estrutura
+                         tarifaria, fronteira de Pareto tempo x tarifa,
+                         acessibilidade por chegada e conferencia de calendario
+                         do GTFS. Ambiente micromamba "r5r":
+                         ~/opt/bin/micromamba run -n r5r Rscript script.R
+gtfs-kit, partridge .... leitura e validacao de GTFS. Antes de qualquer matriz,
+                         rodar bin/calendario_gtfs.py (datas servidas por feed).
+cuOpt 26.10 (GPU) ...... roteirizacao de veiculos (VRP); vale acima de ~200
+                         pontos (5% a 10% melhor que OR-Tools com frota e
+                         objetivo igualados). Ambiente /mnt/nvme_lexar/envs/cuopt.
+OR-Tools 9.15 .......... roteirizacao e otimizacao no processador; conferencia
+                         independente do cuOpt.
+OSRM (Docker) .......... rotas rodoviarias rapidas sobre OSM (Nordeste);
+                         bin/rotear.py junta OSRM e cuOpt.
+SUMO 1.25 .............. microssimulacao aberta; netconvert converte OSM.
+PTV Visum 2027 ......... (Windows) macrossimulacao, quatro etapas, ODME,
+                         redes metropolitanas (RMRJ, Salvador, Lencois Paulista).
+PTV Vissim 2027 ........ (Windows) microssimulacao (C40 Salvador, Rodoanel).
+Maptitude .............. (Windows) revisao e correcao de redes; ferramenta em
+                         que Mateus trabalha melhor para redes.
+HERE, TomTom, Google ... tempos de viagem e geocodificacao por API (secao 10).
+
+
+-------------------------------------------------------------------------------
+8. FERRAMENTAS DE DADOS, BANCO E GEOPROCESSAMENTO
+-------------------------------------------------------------------------------
+
+DuckDB 1.5 ............. SQL direto em CSV e Parquet, sem carregar tudo na
+                         memoria. Padrao para base grande ou sigilosa: consultar
+                         no arquivo e devolver so agregado (no maximo 15 linhas).
+pandas, polars ......... tratamento de tabelas.
+PostgreSQL 18 .......... banco relacional (servico ativo na Ubuntu).
+GeoPandas, Shapely,
+pyproj, pyogrio ........ geoprocessamento em Python.
+GDAL 3.12 (ogr2ogr) .... conversao de formatos geograficos.
+QGIS 3.40 .............. SIG com interface grafica.
+osmnx, osmium .......... baixar e recortar redes do OpenStreetMap.
+NetworkX ............... grafos e conectividade (auditoria topologica de redes).
+RAPIDS cuDF ............ tabelas grandes na GPU (~/env_rapids).
+Kepler ................. mapas interativos de fluxo (usado no C40).
+
+CRS: definido POR PROJETO. Exemplos: Salvador UTM 24S (EPSG:31984); Sao Paulo,
+Rio e Brasilia UTM 23S (EPSG:31983); Lencois Paulista UTM 22S (EPSG:31982).
+
+
+-------------------------------------------------------------------------------
+9. FERRAMENTAS DE DOCUMENTOS, ACERVO E MIDIA
+-------------------------------------------------------------------------------
+
+Docling 2.126 .......... converte PDF, DOCX, PPTX e XLSX em texto preservando
+                         tabelas (bin/converter.py, com cache).
+Tesseract 5.5, OCRmyPDF  reconhecimento de texto em PDF digitalizado (portugues
+                         incluido); bin/converter.py --ocr.
+Indice semantico ....... bin/indice.py (LanceDB + embeddings locais):
+                         busca com citacao de pagina.
+                         Listar colecoes: bin/indice.py listar
+                         Buscar: bin/indice.py buscar <colecao> "pergunta"
+                         Colecoes: acervo 40 - REFERENCIAS (ref40_*, ~1.945
+                         PDFs catalogados por subarea), referencias do TPC RMS
+                         (acervo_r*), PGT Paiva (pgt_paiva) e outras.
+Whisper ................ transcricao de audio (bin/transcrever.py).
+FFmpeg 8 ............... corte e conversao de video (contagens por video).
+YOLO, OpenCV ........... deteccao e rastreamento de veiculos em video
+                         (frentes de contagem do C40).
+Planilhas e relatorios . openpyxl, matplotlib, python-docx; Claude Docs,
+                         Sheets e Slides para documentos compartilhaveis.
+
+
+-------------------------------------------------------------------------------
+10. INFRAESTRUTURA: SERVICOS, CONTEINERES E SERVIDORES MCP
+-------------------------------------------------------------------------------
+
+Servicos na Ubuntu ..... Ollama, Docker, PostgreSQL 18, Tailscale, Syncthing.
+Conteineres Docker ..... OSRM (rotas), Open WebUI (chat com os modelos locais),
+                         Perplexica (busca), changedetection (avisa quando uma
+                         pagina muda), Portainer (administra os conteineres),
+                         contagem_manual e contagem_manual_porta (C40).
+                         Politica: atualizacao manual, um conteiner por vez; o
+                         OSRM e pinado por digest.
+
+Servidores MCP (ferramentas do Claude Desktop e do Claude Code):
+  ollama-remote ........ ponte para a Ubuntu: comandos, Python, jobs em segundo
+                         plano, papeis de modelo, acervo, cuOpt e OR-Tools.
+  argon-auditor ........ auditoria (metodologia, codigo, prova independente).
+  here-network ......... HERE: geocodificacao, rota, matriz de impedancia,
+                         velocidade por trecho.
+  tomtom-transport ..... TomTom: tempo e distancia, velocidade por trecho,
+                         coordenadas dos polos de Salvador.
+  google-maps .......... Google: geocodificacao, lugares tipados, rota, matriz.
+  perplexity ........... pesquisa na web com fontes.
+  kimi-assistant ....... Kimi (documento longo publico).
+  transport-modeling ... dimensionamento de frota, ScienceDirect.
+  assistente-juridico .. DataJud, DJEN, doutrina (BDJur, OasisBR) e documentos
+                         locais.
+  memory ............... memoria em grafo.
+
+Regras das APIs de trafego (medidas em Salvador, 2026):
+  - t0 (fluxo livre) para BPR: HERE (baseDuration) e TomTom
+    (noTrafficTravelTimeInSeconds) concordam na mediana; usar as duas e a
+    diferenca como faixa de incerteza.
+  - Nunca usar o staticDuration do Google como t0: embute condicao tipica e
+    infla o t0 em 15% a 18%.
+  - Geocodificar equipamento de transporte: Google primeiro (tipado), HERE em
+    seguida, TomTom por ultimo.
+
+
+-------------------------------------------------------------------------------
+11. ONDE FICAM OS DADOS E OS ARQUIVOS
+-------------------------------------------------------------------------------
+
+~/ecossistema ............................ regras, scripts (bin/), bateria de
+                                           testes (bench/), configuracao
+                                           (config/papeis.json, registro.json)
+~/ecossistema/FERRAMENTAS.md ............. catalogo curto tarefa x ferramenta
+~/ecossistema/CLAUDE.md .................. historico completo e licoes (longo)
+~/TransportMCP/.env ...................... credenciais (permissao 600, fora do
+                                           Syncthing e do git; nunca imprimir)
+/mnt/nvme_lexar/ ......................... escrita pesada, bases, GeoPackage,
+                                           frentes de projeto (c40_*, etc.)
+/mnt/nvme_lexar/acervo/40 - REFERENCIAS .. copia de trabalho do acervo
+/mnt/nvme_lexar/datasets_sig/indices ..... indices semanticos
+/media/mateus/DADOS_01 ................... disco D: do Windows pela rede:
+                                           entrega e sincronizacao final, nunca
+                                           entrada de processamento em lote
+D:\ (Windows) ............................ pastas de projeto por area
+                                           (13 - MOBILIDADE URBANA,
+                                           20 - FUNDACE, 14 - RODOVIAS, ...)
+D:\95 - TEMP ............................. troca temporaria de arquivos
+BANCO_DE_DADOS ........................... pesquisas Origem-Destino e bases de
+                                           transporte (ver memoria do projeto)
+
+
+-------------------------------------------------------------------------------
+12. REGRA DE ROTEAMENTO: ONDE EXECUTAR CADA TIPO DE TAREFA
+-------------------------------------------------------------------------------
+
+PENSAR (formulacao, metodo, critica, redacao, codigo curto) .. Claude no chat
+PROCESSAR CURTO (consulta, leitura, verificacao) .............. Ubuntu via MCP
+                                                                (a ponte corta
+                                                                em ~60-80 s:
+                                                                acima disso,
+                                                                job em segundo
+                                                                plano)
+PROCESSAR LONGO (baterias, lotes, exportacoes, indexacao) .... Claude Code da
+                                                                Ubuntu, como
+                                                                agente com
+                                                                relancador
+GPU, MODELO LOCAL, CREDENCIAL, DADO SIGILOSO .................. sempre Ubuntu
+LOTE DE MUITOS ITENS INDEPENDENTES ............................ notebooks,
+                                                                despachados pela
+                                                                Ubuntu
+VISUM, VISSIM, MAPTITUDE ...................................... Windows
+NUNCA NOS NOTEBOOKS: credencial, dado de cliente, pesquisa bruta, material sob NDA.
+
+Prioridade de GPU: o projeto C40 Salvador tem prioridade nas placas da Ubuntu.
+
+
+-------------------------------------------------------------------------------
+13. REGRAS DE SEGURANCA E CONFIDENCIALIDADE
+-------------------------------------------------------------------------------
+
+1. Credencial nunca passa pelo chat. Transferencia por par RSA efemero gerado
+   na Ubuntu, cifragem na origem (RSA-OAEP-SHA256; envelope AES-256-GCM para
+   varias chaves), so a cifra trafega, impressao digital sha256 conferida nas
+   duas pontas, par destruido. Chave que trafegou pelo chat e chave a rotacionar.
+2. O assistente nunca le o valor de uma chave; classifica credencial por
+   formato e impressao digital.
+3. Texto de erro de API sai censurado (chave na URL vaza junto).
+4. Dado de cliente, microdado, OD bruta, bilhetagem e material sob NDA: so
+   processamento local por script que devolve agregado. Nuvem so com material
+   publico ou sintetico.
+5. O que protege dado sigiloso nao e "rodar local": e o script devolver
+   agregado em vez de registro individual.
+6. Arquivo anexado ao chat nao vira configuracao e nao e fonte canonica:
+   conferir contra o repositorio antes de aplicar.
+7. Pastas pessoais (por exemplo DIVORCIO_*) ficam fora de qualquer analise.
+8. Configuracao de sistema: ler o arquivo inteiro antes; ajustes proprios em
+   drop-in separado; nunca sobrescrever.
+9. Matar processo so pelo PID gravado; nunca pkill por palavra generica; nunca
+   mexer em processo que nao foi iniciado pela tarefa.
+10. Nunca git commit -a; add explicito; mensagem com coautoria.
+
+
+-------------------------------------------------------------------------------
+14. REGRAS DE METODO E DE VERIFICACAO
+-------------------------------------------------------------------------------
+
+- Contraditorio metodologico antes de entregavel tecnico (3 a 5 pontos:
+  premissa mais fragil, o que a invalida, alternativa, impacto). Uma vez por
+  decisao; depois que Mateus decidir, executar.
+- Verificacao 100%, nunca por amostra, com rastreabilidade e memorial.
+- Ordens de grandeza obrigatorias: converter coeficientes para unidade
+  comparavel (por habitante/dia, por viagem, por km) e confrontar com faixas de
+  referencia antes de publicar.
+- Codigo que vai para entregavel e executado e testado antes.
+- Comparacao de ferramentas ou cenarios: condicoes iguais nos dois lados
+  (padroes declarados), repeticao, validacao por codigo independente.
+  Resultado de uma unica amostra nao e resultado.
+- Quando a validacao discorda, desconfiar primeiro da comparacao.
+- Auditoria independente (Argon) antes de fechar entregavel; registrar o que
+  foi auditado ou "auditoria nao realizada: motivo".
+- Rotulos nos entregaveis: [verificado: fonte], [premissa], [estimativa].
+- Nunca inventar referencia bibliografica.
+- Redes de transporte: auditoria topologica completa antes de uso ou exportacao
+  (conectividade, nos poco e fonte, chegada e saida de zonas, sentidos,
+  mao unica e dupla, busway e escadas, alcas, extensao zero, conversoes);
+  correspondencia entre redes so por geometria e sentido, nunca por numero.
+- GTFS: conferir calendario de cada feed antes de qualquer matriz; feed sem
+  servico na data some do resultado em silencio.
+- Relatorio ao cliente: produto finalizado, metodo e resultados; sem relatorio
+  de atividades e sem expor uso de modelos de linguagem.
+- Em documentos, toda tabela e figura e chamada no texto e aparece logo apos a
+  chamada.
+- Proposta comercial: so o valor global com tributos.
+
+
+-------------------------------------------------------------------------------
+15. PROCEDIMENTOS OPERACIONAIS PADRAO
+-------------------------------------------------------------------------------
+
+15.1 Tarefa longa como agente na Ubuntu
+  Pasta da tarefa com ADENDO_NN.md (tarefa e regras) e STATUS.md. Lancar com
+  nohup setsid um relancador (bin/relanca_tarefa_eco.sh ou o do projeto) que
+  retoma a sessao se ela encerrar sem gravar FIM_ADENDO_NN ou PAROU_ADENDO_NN.
+  Acompanhar pelo tamanho do log crescendo, nunca pela simples existencia de
+  processo.
+
+15.2 Despachar lote para os notebooks
+  1) enviar o script: cat script.py | tailscale ssh -- usuario@geneve
+     'mkdir -p ~/lote && cat > ~/lote/script.py'
+  2) conferir sintaxe ANTES: ~/venv_lote/bin/python -m py_compile
+  3) lancar solto: nohup setsid ~/venv_lote/bin/python script.py > log 2>&1 </dev/null &
+  4) acompanhar pelo tamanho do log. Sempre usar "timeout" no tailscale ssh.
+
+15.3 Modelo novo
+  Baixar, rodar bench/bench.py --autoteste e a suite pertinente com 2 passadas,
+  registrar digest do peso, adotar so se vencer; remover se nao vencer.
+
+15.4 Atualizacoes
+  Ubuntu: retrato Timeshift antes; driver NVIDIA e kernel em etapa separada,
+  com as sessoes paradas; reinicio planejado. Windows: winget por programa,
+  driver da RTX 3060 fora do Windows Update. Tudo isso na conversa
+  CLAUDE CONFIGURACAO.
+
+15.5 Monitor das GPUs
+  bin/monitora_gpu.sh grava a cada 15 s em /mnt/nvme_lexar/monitor_gpu
+  (temperaturas, ventoinhas, potencia, CPU) e alerta em alertas.log
+  (>= 83 C, ventoinha 0% com carga, freio termico, erro Xid, GPU que nao
+  responde).
+
+
+-------------------------------------------------------------------------------
+16. LIMITES CONHECIDOS E ARMADILHAS JA VIVIDAS
+-------------------------------------------------------------------------------
+
+- A ponte MCP corta respostas entre ~60 e 80 s: acima disso, job em segundo
+  plano e consulta curta ao log.
+- /media/mateus/DADOS_01 e rede (CIFS): lote lido dali fica lento; copiar para
+  /mnt/nvme_lexar antes.
+- Processo em estado D com GPU ociosa nao prova disco lento: conferir wchan e
+  o tipo de montagem.
+- find sem -xdev atravessa montagem do Google Drive e nao termina.
+- Prompt de modelo local: enum sempre com descricao; a ultima instrucao vale
+  mais; uma pergunta por enum.
+- consultar_modelo_local cru descarta contexto em silencio: usar bin/llm.py.
+- GPU 0 ja caiu do barramento (erro Xid 79) com mexida no gabinete: parar as
+  cargas antes de abrir.
+- Limite de potencia da RTX 5060 Ti: minimo 150 W.
+- Python 3.15 nos notebooks: usar so pacote pronto (--only-binary).
+- Modelos de nuvem podem sair do ar sem aviso (HTTP 410): trocar o modelo do
+  papel, nao investigar a chave.
+- 403 na inferencia e o sinal confiavel de chave com problema; listagem
+  respondendo nao prova chave valida.
+
+
+-------------------------------------------------------------------------------
+17. PENDENCIAS ABERTAS DE INFRAESTRUTURA (20/12/2026)
+-------------------------------------------------------------------------------
+
+- Ventilacao do gabinete da workstation (processador ate 95,9 C; so 1 de 4
+  ventoinhas monitoradas girando).
+- Bateria NVIDIA aguardando o C40 parar (embeddings, raciocinio local e de
+  nuvem, leitura de documentos).
+- Bateria da Maritaca para o papel juridico.
+- Backup do disco D: (fora do Veeam) e copia fora da maquina.
+- Atualizacoes adiadas no Windows: CodeMeter, Syncthing 2.2.0 em todos os nos,
+  WSL 3.0.5.
+- Zurich: reset do controlador de energia e, depois, BIOS 317.
+- Agentes do C40 com permissao restrita: para usar HERE e TomTom por MCP,
+  incluir mcp__here-network__* e mcp__tomtom-transport__* no lancador.
+
+===============================================================================
+FIM. Duvida sobre o estado real: ~/ecossistema/bin/inventario.py --resumo
+===============================================================================
