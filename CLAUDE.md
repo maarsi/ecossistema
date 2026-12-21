@@ -6334,3 +6334,9 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - 20/12 23h25: Kimi Work confirmou a clausula de sigilo (na Ubuntu so agregado e metadado). Divisao do
   monitor das GPUs: o Claude confere a cada 30 min SO enquanto houver sessao do C40 ou carga nas GPUs;
   sem sessao, para de conferir. A rotina diaria (07h47) fica com a Kimi.
+
+## 21/12/2026 (19h): bateria NVIDIA SUSPENSA por decisao de Mateus
+- O vigia disparou a bateria as 15h00 (C40 ocioso 60 min). O agente fez 5 min de reconhecimento (tags no registro do Ollama, indice pgt_paiva) e parou: LIMITE SEMANAL do Claude Code da conta (volta 23/12 22h). Nada medido, nada baixado, papeis.json intocado.
+- Catalogo da chave NVIDIA conferido 21/12: os mesmos 33 modelos de 20/12. Nenhum vigia ou relancador ativo.
+- Retomar: rodar de novo bin/relanca_tarefa_eco.sh com ADENDO_01 em /mnt/nvme_lexar/bateria_nvidia_20261220 (ou o vigia espera_c40_e_lanca_bateria.sh).
+- O mesmo limite semanal afeta as sessoes do C40 e da Urucuia no Claude Code ate 23/12 22h.
