@@ -6301,3 +6301,14 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - Bateria NVIDIA (embeddings 3.5, lightning-30b, Qwen4-35B-A3B local, kimi-k3.1-pro/qwen4/super-vl na nuvem, parse/rerank):
   ADENDO em /mnt/nvme_lexar/bateria_nvidia_20261220. Por decisao de Mateus so roda com o C40 parado:
   `bin/espera_c40_e_lanca_bateria.sh` (vigia) lanca `bin/relanca_tarefa_eco.sh` apos 60 min seguidos sem sessao do C40.
+
+## 20/12/2026: por que o C40 usava pouco o ecossistema, e a correcao
+- Levantamento nos 2.155 arquivos de codigo das 20 frentes c40_*: quase sem DuckDB (1), HERE (0), Argon (1 mencao),
+  acervo (0), notebooks (0). Causa verificada: os agentes rodam em /mnt/nvme_lexar/c40_*, fora de ~/ecossistema, sem
+  ~/.claude/CLAUDE.md global, e a mensagem de partida do relanca_tarefa.sh manda ler so os arquivos do projeto; logo
+  nunca carregavam as regras do ecossistema. So 9 de 107 ADENDOs citavam algo dele. E este CLAUDE.md tem ~450 KB:
+  diario, nao catalogo.
+- Correcao (decisao de Mateus): `FERRAMENTAS.md` (catalogo curto: tarefa, ferramenta, comando, regras) e
+  `~/.claude/CLAUDE.md` global (copia versionada em config/claude_global_CLAUDE.md), carregado por todo Claude Code
+  da maquina. Testado: `claude -p` em /mnt/nvme_lexar/c40_matrizes respondeu FERRAMENTAS.md e DuckDB.
+- Agentes com `--allowedTools` restrito so usam MCP (argon, here, tomtom) se a lista incluir `mcp__<servidor>__*`.
