@@ -1,57 +1,36 @@
 {
-  "gerado_em": "2026-12-07 11:19",
+  "gerado_em": "2026-12-20 22:24",
   "gpus": [
     {
       "indice": 0,
       "nome": "NVIDIA GeForce RTX 5060 Ti",
       "pci": "00000000:01:00.0",
       "vram_mib": 16311,
-      "usada_mib": 11566,
-      "limite_w": 160,
+      "usada_mib": 309,
+      "limite_w": 150,
       "persistencia": "Enabled",
       "pcie_largura": "x8 (maximo x8)",
-      "driver": "595.99.02"
+      "driver": "595.112.07"
     },
     {
       "indice": 1,
       "nome": "NVIDIA GeForce RTX 5060 Ti",
       "pci": "00000000:04:00.0",
       "vram_mib": 16311,
-      "usada_mib": 14086,
+      "usada_mib": 13,
       "limite_w": 160,
       "persistencia": "Enabled",
       "pcie_largura": "x4 (maximo x16)",
-      "driver": "595.99.02"
+      "driver": "595.112.07"
     }
   ],
   "gpu": {
     "nome": "2x NVIDIA GeForce RTX 5060 Ti",
     "placas": 2,
     "vram_mib": 32622,
-    "usada_mib": 25652
+    "usada_mib": 322
   },
   "ollama": [
-    {
-      "nome": "nemotron-3.5-bolt:e4b",
-      "gb": 7.4,
-      "cabe_vram": true,
-      "cabe_em_uma_placa": true,
-      "num_ctx": null
-    },
-    {
-      "nome": "nemotron-3.5-bolt:74b-a9b",
-      "gb": 23.1,
-      "cabe_vram": true,
-      "cabe_em_uma_placa": false,
-      "num_ctx": null
-    },
-    {
-      "nome": "nemotron-3.5-lightning:30b-a3b",
-      "gb": 23.7,
-      "cabe_vram": true,
-      "cabe_em_uma_placa": false,
-      "num_ctx": null
-    },
     {
       "nome": "gemma4:31b",
       "gb": 19.0,
@@ -129,10 +108,12 @@
     "~/env_aequilibrae": {
       "python": "3.12.14",
       "pacotes": {
+        "duckdb": "2.0.1",
         "geopandas": "1.2.1",
         "pyogrio": "0.13.0",
         "shapely": "2.2.0",
         "pyproj": "3.8.0",
+        "networkx": "3.7",
         "scipy": "1.18.1",
         "pandas": "3.1.2",
         "aequilibrae": "1.7.2"
@@ -163,6 +144,16 @@
         "networkx": "3.7",
         "torch": "2.15.0",
         "pandas": "3.1.1"
+      }
+    },
+    "~/env_kepler": {
+      "python": "3.14.4",
+      "pacotes": {
+        "geopandas": "1.2.1",
+        "pyogrio": "0.13.0",
+        "shapely": "2.2.0",
+        "pyproj": "3.8.0",
+        "pandas": "3.1.2"
       }
     },
     "~/env_nemotron_ocr": {
@@ -274,6 +265,8 @@
     "tailscaled": "active"
   },
   "docker": [
+    "contagem_manual_porta",
+    "contagem_manual",
     "open-webui",
     "changedetection",
     "osrm",
@@ -281,9 +274,9 @@
     "perplexica-search-engine-ai-master-vane-1"
   ],
   "discos_livres_gb": {
-    "/mnt/nvme_lexar": 520,
-    "/media/mateus/DADOS_01": 1817,
-    "/": 397
+    "/mnt/nvme_lexar": 450,
+    "/media/mateus/DADOS_01": 1794,
+    "/": 391
   },
   "papeis": {
     "doc": {

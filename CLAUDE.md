@@ -6290,3 +6290,14 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - PENDENTE: fluxo de ar do gabinete (GPU de cima e CPU quentes). Se a GPU 0 voltar a passar de ~83 C sob carga,
   baixar o limite dela para ~140 W.
 - LICAO: mexer no gabinete com as GPUs em carga derrubou uma placa. Antes de abrir o gabinete, parar as cargas.
+
+## 20/12/2026: inventario refeito e estado registrado
+- `bin/inventario.py` rodado (config/registro.json de 07/12 estava defasado: listava nemotron-3.5 bolt/lightning ja removidos do Ollama).
+- Ollama hoje: 8 modelos (gemma4:31b, gpt-oss:20b, gemma4:12b, qwen3:30b-a3b, qwen3:14b, qwen3-embedding:4b, qwen2.5vl:7b, qwen2.5-coder:14b-fast).
+- Docker: + contagem_manual e contagem_manual_porta (C40). Disco livre: nvme_lexar 450 GB, DADOS_01 1794 GB, raiz 391 GB.
+- Ferramentas fora do alcance do inventario (conferidas por --version em 20/12): SUMO 1.25 (netconvert), QGIS 3.40.15,
+  GDAL 3.12.2, osmium 1.19, PostgreSQL 18.7, Java 25.0.5, Tesseract 5.5.0, OCRmyPDF 16.13, FFmpeg 8.0.1, rclone 1.60.1,
+  R 4.5.2 (sistema) + env r5r (micromamba). Windows: PTV Visum 2027, Vissim 2027, Maptitude, Claude Code 2.1.341.
+- Bateria NVIDIA (embeddings 3.5, lightning-30b, Qwen4-35B-A3B local, kimi-k3.1-pro/qwen4/super-vl na nuvem, parse/rerank):
+  ADENDO em /mnt/nvme_lexar/bateria_nvidia_20261220. Por decisao de Mateus so roda com o C40 parado:
+  `bin/espera_c40_e_lanca_bateria.sh` (vigia) lanca `bin/relanca_tarefa_eco.sh` apos 60 min seguidos sem sessao do C40.
