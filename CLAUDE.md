@@ -6331,3 +6331,6 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   Divergencia Claude x Kimi: apresentar os dois lados com a evidencia medida; quem decide e Mateus.
   A Kimi e modelo de NUVEM: na Ubuntu so le agregado e metadado; nunca microdado de cliente, nunca
   ~/TransportMCP/.env, nunca material sob NDA. Mesmas regras de credencial, PID e drop-in.
+- 20/12 23h25: Kimi Work confirmou a clausula de sigilo (na Ubuntu so agregado e metadado). Divisao do
+  monitor das GPUs: o Claude confere a cada 30 min SO enquanto houver sessao do C40 ou carga nas GPUs;
+  sem sessao, para de conferir. A rotina diaria (07h47) fica com a Kimi.
