@@ -6320,3 +6320,14 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - Windows: `C:\Users\mateu\.claude\CLAUDE.md` instalado a partir de config/claude_global_windows_CLAUDE.md.
   Testado com `claude -p` no Windows: citou FERRAMENTAS.md e ECOSSISTEMA_CONTEXTO.txt. PASSOU.
 - Ubuntu: `~/.claude/CLAUDE.md` (copia em config/claude_global_CLAUDE.md), testado em 20/12. PASSOU.
+
+## 20/12/2026 (23h20): papel da Kimi Work
+- Kimi Work (no Windows duebendorf), papel registrado em 20/12/2026 por orientacao de Mateus:
+  auditora independente COM ferramentas (recalcula, mede e verifica antes de concordar ou discordar),
+  manutencao do Windows (drivers, atualizacoes, Veeam, limpeza, automacoes locais, sempre registrando o
+  que mediu e alterou) e vigia do ecossistema (relatorio diario as 07h47: GPUs, discos, backups,
+  conectividade; alertas primeiro, resumo depois). NAO e troca de orquestrador: formulacao, metodo,
+  redacao e agentes longos da Ubuntu seguem com o Claude. Complementa o Argon, nao o substitui.
+  Divergencia Claude x Kimi: apresentar os dois lados com a evidencia medida; quem decide e Mateus.
+  A Kimi e modelo de NUVEM: na Ubuntu so le agregado e metadado; nunca microdado de cliente, nunca
+  ~/TransportMCP/.env, nunca material sob NDA. Mesmas regras de credencial, PID e drop-in.

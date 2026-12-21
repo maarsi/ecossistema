@@ -255,6 +255,18 @@ Perplexity ................ pesquisa de dados ausentes, com fontes (servidor
                             disparar a pesquisa no Perplexity.
 Maritaca (Sabia, plano Pro) apoio juridico e normativo em portugues (leis,
                             portarias, pecas). Candidata, ainda sem bateria.
+Kimi Work (Windows) ....... AUDITORA INDEPENDENTE COM FERRAMENTAS, manutencao do
+                            Windows e vigia do ecossistema (papel desde 20/12/2026).
+                            Recalcula e mede (PowerShell, SSH na Ubuntu, scripts)
+                            antes de concordar ou discordar: numeros, hardware,
+                            backups, servicos, precos, configuracoes e, quando
+                            pedido, entregaveis. Relatorio diario as 07h47 (GPUs,
+                            discos, backups, conectividade; alertas primeiro).
+                            Complementa o Argon, nao o substitui; nao orquestra.
+                            Divergencia com o Claude: os dois lados com evidencia,
+                            vale a medicao e Mateus decide. E modelo de nuvem: na
+                            Ubuntu, so agregado e metadado; nunca microdado,
+                            credencial ou material sob NDA.
 Kimi ...................... servidor MCP kimi-assistant; documento longo
                             publico; entrada de imagem e video.
 Manus ..................... usado para auditorias externas (ex.: rede rmsv35 do

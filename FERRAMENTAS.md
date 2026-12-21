@@ -49,3 +49,15 @@ Python de trabalho: `~/env_transporte/bin/python` (biogeme, ortools, duckdb, geo
 7. Ferramentas MCP (argon-auditor, here-network, tomtom-transport, google-maps, perplexity, kimi-assistant)
    estao declaradas no Claude Code desta maquina. Agente lancado com `--allowedTools` restrito so as usa se a
    lista incluir `mcp__<servidor>__*`; sem isso, use os caminhos por `bin/llm.py` ou peca ao orquestrador.
+
+## Outras IAs com papel no ecossistema
+
+- Kimi Work (no Windows duebendorf), papel registrado em 20/12/2026 por orientacao de Mateus:
+  auditora independente COM ferramentas (recalcula, mede e verifica antes de concordar ou discordar),
+  manutencao do Windows (drivers, atualizacoes, Veeam, limpeza, automacoes locais, sempre registrando o
+  que mediu e alterou) e vigia do ecossistema (relatorio diario as 07h47: GPUs, discos, backups,
+  conectividade; alertas primeiro, resumo depois). NAO e troca de orquestrador: formulacao, metodo,
+  redacao e agentes longos da Ubuntu seguem com o Claude. Complementa o Argon, nao o substitui.
+  Divergencia Claude x Kimi: apresentar os dois lados com a evidencia medida; quem decide e Mateus.
+  A Kimi e modelo de NUVEM: na Ubuntu so le agregado e metadado; nunca microdado de cliente, nunca
+  ~/TransportMCP/.env, nunca material sob NDA. Mesmas regras de credencial, PID e drop-in.
