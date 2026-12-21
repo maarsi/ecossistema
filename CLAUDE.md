@@ -6312,3 +6312,11 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
   `~/.claude/CLAUDE.md` global (copia versionada em config/claude_global_CLAUDE.md), carregado por todo Claude Code
   da maquina. Testado: `claude -p` em /mnt/nvme_lexar/c40_matrizes respondeu FERRAMENTAS.md e DuckDB.
 - Agentes com `--allowedTools` restrito so usam MCP (argon, here, tomtom) se a lista incluir `mcp__<servidor>__*`.
+
+## 20/12/2026 (22h50): contexto do ecossistema e instrucoes globais nas duas maquinas
+- `ECOSSISTEMA_CONTEXTO.txt` (raiz do ecossistema, 33 mil caracteres, 17 secoes): maquinas, rede,
+  papeis dos modelos, ferramentas, regras e procedimentos. Mateus cola esse arquivo no inicio de cada
+  conversa de projeto. Sem credencial, sem IP, sem dado de cliente. Atualizar AQUI quando algo mudar.
+- Windows: `C:\Users\mateu\.claude\CLAUDE.md` instalado a partir de config/claude_global_windows_CLAUDE.md.
+  Testado com `claude -p` no Windows: citou FERRAMENTAS.md e ECOSSISTEMA_CONTEXTO.txt. PASSOU.
+- Ubuntu: `~/.claude/CLAUDE.md` (copia em config/claude_global_CLAUDE.md), testado em 20/12. PASSOU.
