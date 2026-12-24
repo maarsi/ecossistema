@@ -6346,3 +6346,10 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - Entrada: cameras e movimento do PROPRIO carro de teste; nao conta veiculo em camera fixa nem da atributo de via.
 - Dataset PhysicalAI-Autonomous-Vehicles (1.727 h, 25 paises): licenca restrita a desenvolvimento interno de veiculo autonomo; NAO serve para estudo de trafego a cliente.
 - Reabrir so se surgir levantamento viario com video embarcado. Velocidade, sentido e faixas seguem por TomTom, HERE, OSM e listas oficiais.
+
+## 24/12/2026: notebook basel (MacBook Air 2017) entra no ecossistema com Fedora 45
+- macOS Monterey sem atualizacao; apagado e instalado Fedora 45 Workstation (ISO conferida por SHA256 e assinatura GPG do Fedora; pendrive gravado no Zurich e relido com hash igual).
+- Disco criptografado (LUKS) por decisao de Mateus: reinicio remoto fica parado na senha.
+- Wi-Fi Broadcom: sem internet no Mac, o kmod-wl para o kernel 7.2.11 da ISO foi COMPILADO no Zurich dentro de conteiner podman fedora:45 (rpmbuild do wl-kmod), levado por pendrive e instalado com rpm --nosignature (integridade por SHA256). Depois: akmod-wl + dnf upgrade (760 pacotes, kernel 7.3.10) e akmods conferido no kernel novo ANTES do reinicio.
+- ARMADILHA: apos o upgrade o grubby seguia com o kernel antigo como padrao; corrigido com grubby --set-default.
+- venv_lote identico ao Zurich (pip freeze igual, pyproj 336625.13185692334), teste de OCR aprovado, Syncthing receiveonly pareado com a Ubuntu (a CLI do syncthing da Ubuntu entrou em panic no 'devices add' com dois --addresses: usado o REST), Tailscale 1.106.6 com --ssh.

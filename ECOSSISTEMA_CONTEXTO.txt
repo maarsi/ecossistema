@@ -75,6 +75,7 @@ Forma de trabalho:
         |  tailscale ssh
         +--> NOTEBOOK geneve   (lotes de processamento em Python, sem GPU)
         +--> NOTEBOOK Zurich   (lotes de processamento em Python, sem GPU)
+        +--> NOTEBOOK basel    (lotes leves em Python, sem GPU; MacBook Air 2017)
 
 Regra de desempate: se a tarefa e pensar, o Claude no chat faz; se e
 processar, a Ubuntu faz; se e longa (acima de alguns minutos), o Claude Code
@@ -147,6 +148,20 @@ da Ubuntu faz, como agente em segundo plano.
                         interno zerado. Procedimento indicado: reset do
                         controlador de energia (segurar o botao 40 s sem
                         carregador). BIOS 316; existe a 317 (seguranca).
+
+3.4b Notebook "basel" (MacBook Air 13" 2017 com Fedora 45, desde 24/12/2026)
+  Processador ......... Intel i5 1,8 GHz, 2 nucleos / 4 threads (o mais fraco)
+  Memoria ............. 8 GB; disco 111 GB, CRIPTOGRAFADO (LUKS): todo reinicio
+                        exige Mateus digitar a senha na tela do Mac
+  Ambiente ............ ~/venv_lote identico ao Zurich (65 pacotes, Python 3.15),
+                        OCR completo (tesseract por/eng/osd, ocrmypdf, unpaper),
+                        Syncthing (ecossistema somente recebe), linger ativo
+  Wi-Fi ............... chip Broadcom: driver wl da RPM Fusion via akmod-wl, que
+                        se recompila a cada kernel novo. Antes de reiniciar apos
+                        atualizar kernel, conferir: modinfo -k <kernel> wl
+  Acesso .............. tailscale ssh -- mateusaraujoesilva@basel (root tambem)
+  Funcao .............. peao de lote leve (OCR, corte de video, pequenos lotes).
+  NAO tem ............. GPU NVIDIA, chave de API, dado de cliente bruto.
 
 Capacidade somada medida: os dois notebooks juntos equivalem a ~121% da
 workstation em processamento Python puro; o ecossistema todo, ~2,2 vezes.
