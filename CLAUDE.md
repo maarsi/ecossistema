@@ -6340,3 +6340,9 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - Catalogo da chave NVIDIA conferido 21/12: os mesmos 33 modelos de 20/12. Nenhum vigia ou relancador ativo.
 - Retomar: rodar de novo bin/relanca_tarefa_eco.sh com ADENDO_01 em /mnt/nvme_lexar/bateria_nvidia_20261220 (ou o vigia espera_c40_e_lanca_bateria.sh).
 - O mesmo limite semanal afeta as sessoes do C40 e da Urucuia no Claude Code ate 23/12 22h.
+
+## 23/12/2026: NVIDIA Alpamayo avaliado e NAO adotado (fica em acompanhamento)
+- Familia para veiculo autonomo e robo: Alpamayo 2 Edge (~2B), 2 Super (34B), Edge for Robotics. Pesos OpenMDW-1.1 (comercial ok).
+- Entrada: cameras e movimento do PROPRIO carro de teste; nao conta veiculo em camera fixa nem da atributo de via.
+- Dataset PhysicalAI-Autonomous-Vehicles (1.727 h, 25 paises): licenca restrita a desenvolvimento interno de veiculo autonomo; NAO serve para estudo de trafego a cliente.
+- Reabrir so se surgir levantamento viario com video embarcado. Velocidade, sentido e faixas seguem por TomTom, HERE, OSM e listas oficiais.
