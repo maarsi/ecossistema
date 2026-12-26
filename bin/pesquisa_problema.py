@@ -57,6 +57,7 @@ sys.path.insert(0, str(RAIZ / "bench"))
 import indice as ix      # noqa: E402  mesma fonte de embed/abrir que bin/consulta_acervo.py
 import llm               # noqa: E402  gateway unico de modelos (papeis, censura de credencial)
 import nv_api            # noqa: E402  rerank da NVIDIA, com ritmo e novas tentativas
+import rerank_local      # noqa: E402  reordenador LOCAL (Nemotron-3.5-Rerank-1B), adotado 25/12/2026
 import estrutura_pagina as ep  # noqa: E402  filtro de estrutura (sumario, referencias, capa...)
 
 PAPEL_RACIOCINIO = "raciocinio-nuvem"
@@ -600,9 +601,22 @@ def _rerank_recursivo(pergunta, passagens, indices, logits, recusados, chamadas,
     _rerank_recursivo(pergunta, passagens, indices[meio:], logits, recusados, chamadas, limite_chamadas)
 
 
-def reordenar(pergunta, cands):
+def reordenar(pergunta, cands, local=False):
     """Reordena pela pergunta ORIGINAL. Devolve (lista_ordenada, info).
-    Falha total da nuvem: devolve a ordem local, com aviso explicito no campo info['aviso']."""
+
+    local=True (--rerank-local): usa o Nemotron-3.5-Rerank-1B LOCAL e NADA SAI DA MAQUINA neste
+    passo. Nao e o padrao deste script, e a razao esta no fim desta funcao.
+
+    Falha total da nuvem: desde 25/12/2026 cai no reordenador LOCAL antes de cair na ordem
+    vetorial crua, porque o local foi MEDIDO melhor que a ordem vetorial no mesmo acervo (top 5 de
+    21/24 para 23/24, ADENDO_01). Cair direto na ordem vetorial era jogar fora um reordenador que
+    ja esta na maquina. Em qualquer caso o aviso em info['aviso'] diz exatamente o que aconteceu.
+    """
+    if local:
+        nova, inf = rerank_local.reordenar(pergunta, cands)
+        return nova, {"aplicado": inf["aplicado"], "aviso": inf["aviso"], "onde": "local",
+                      "chamadas": 0, "segundos": inf.get("segundos", 0.0),
+                      "amplitude": inf.get("amplitude"), "recusados": 0, "excluidos": []}
     passagens = [r["trecho"] for r in cands]
     logits, recusados = {}, []
     chamadas = {"n": 1, "segundos": 0.0, "falha_geral": ""}
@@ -627,9 +641,19 @@ def reordenar(pergunta, cands):
         chamadas["falha_geral"] = f"HTTP {st}"
 
     if not logits:
-        aviso = (f"[rerank] NAO APLICADO ({chamadas['falha_geral'] or f'HTTP {st}'}"
-                 + (", filtro de conteudo da NVIDIA" if st == 422 else "") +
-                 "): resultado na ORDEM LOCAL de similaridade")
+        causa = ((chamadas["falha_geral"] or f"HTTP {st}")
+                 + (", filtro de conteudo da NVIDIA" if st == 422 else ""))
+        nova, inf = rerank_local.reordenar(pergunta, cands)
+        if inf["aplicado"]:
+            aviso = (f"[rerank] NUVEM NAO APLICADA ({causa}); reordenado pelo reordenador LOCAL "
+                     f"em vez da ordem vetorial crua. {inf['aviso']}")
+            info = {"aplicado": True, "onde": "local (queda da nuvem)", "aviso": aviso,
+                    "chamadas": chamadas["n"], "segundos": round(chamadas["segundos"], 2),
+                    "segundos_local": inf.get("segundos"), "amplitude": inf.get("amplitude"),
+                    "recusados": len(recusados), "status": st}
+            return nova, info
+        aviso = (f"[rerank] NAO APLICADO ({causa}): resultado na ORDEM LOCAL de similaridade. "
+                 f"O reordenador local tambem nao entrou -> {inf['aviso']}")
         info = {"aplicado": False, "aviso": aviso, "chamadas": chamadas["n"],
                 "segundos": round(chamadas["segundos"], 2), "recusados": len(recusados),
                 "status": st}
@@ -1238,7 +1262,8 @@ def contradicoes(texto):
 
 
 # ------------------------------------------------------------------------------------ fluxo
-def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor_pergunta=True,
+def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, rerank_no_local=False,
+              decompor_pergunta=True,
               avaliar_suficiencia=True, max_candidatos=MAX_CANDIDATOS, temperatura=0.2,
               dois_niveis=False, filtrar_estrutura=True, documentos=DOCUMENTOS_NIVEL2,
               paginas_por_documento=PAGINAS_POR_DOCUMENTO, vizinhas=VIZINHAS,
@@ -1361,7 +1386,7 @@ def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, decompor
                    "recusados": 0}
     if usar_rerank and cands:
         t0 = time.monotonic()
-        cands, rerank_info = reordenar(pergunta, cands)
+        cands, rerank_info = reordenar(pergunta, cands, local=rerank_no_local)
         tempos["rerank"] = round(time.monotonic() - t0, 2)
     top = cands[:k]
 
@@ -1534,6 +1559,11 @@ def main():
     ap.add_argument("--filtro", help="SQL sobre metadado, ex.: \"natureza = 'norma_manual'\"")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--sem-rerank", action="store_true", help="fica na ordem local de similaridade")
+    ap.add_argument("--rerank-local", action="store_true",
+                    help="reordena com o Nemotron-3.5-Rerank-1B LOCAL em vez do rerank-8b da "
+                         "NVIDIA: nada sai da maquina NESTE passo (a decomposicao e a resposta "
+                         "seguem indo para a nuvem). Nao e o padrao: o rerank-8b deste fluxo foi "
+                         "medido em 29/11/2026 e o 1B local nao foi medido NESTE fluxo")
     ap.add_argument("--sem-decomposicao", action="store_true",
                     help="busca so a pergunta original (serve de controle na medicao)")
     ap.add_argument("--sem-suficiencia", action="store_true", help="nao julga a cobertura")
@@ -1572,7 +1602,8 @@ def main():
     ap.add_argument("--log", help="acrescenta o resultado completo a este arquivo .jsonl")
     a = ap.parse_args()
     res = pesquisar(a.pergunta, k=a.k, subarea=a.subarea, filtro=a.filtro,
-                    usar_rerank=not a.sem_rerank, decompor_pergunta=not a.sem_decomposicao,
+                    usar_rerank=not a.sem_rerank, rerank_no_local=a.rerank_local,
+                    decompor_pergunta=not a.sem_decomposicao,
                     avaliar_suficiencia=not a.sem_suficiencia, max_candidatos=a.max_candidatos,
                     temperatura=a.temperatura,
                     dois_niveis=a.dois_niveis or a.responder or a.pratica,

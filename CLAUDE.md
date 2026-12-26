@@ -6420,3 +6420,98 @@ Relatorio completo: `bench/resultados/20261220_bateria_nvidia.md`. Pasta: /mnt/n
   Embed-8B 7,9 GB. MANTIDOS de proposito 4,2 GB em /mnt/nvme_lexar/gguf_bateria_20261225 (Embed-1B e
   Rerank-1B), que sao os dois itens com decisao pendente de Mateus. Disco: 365 GB no inicio, 361 GB ao final.
 - config/papeis.json NAO foi alterado. As decisoes de papel sao de Mateus.
+
+## 25/12/2026 (noite): ADENDO_02 - reordenador LOCAL adotado na busca do acervo; lightning REPROVADO em `codigo`
+Relatorio: `bench/resultados/20261225_adendo02.md`. Pasta: /mnt/nvme_lexar/bateria_nvidia_20261220.
+Ollama 0.40.19 (o MESMO de 07/12 e do ADENDO_01, conferido). Rodou em paralelo ao ADENDO_04, que
+declara nao tocar nas GPUs da Ubuntu; nenhuma disputa de placa, todo braco conferido antes e depois.
+
+### Tarefa A: `bin/rerank_local.py` e etapa FIXA da busca do acervo (decisao de Mateus, ja tomada)
+- Pesos em **/mnt/nvme_lexar/ia_models/rerank_nemotron35_1b** (3,0 GB, OpenMDW-1.1), movidos de
+  `gguf_bateria_20261225/` porque aquela pasta e marcada para apagar. Caminho configuravel por
+  `RERANK_LOCAL_CAMINHO`; folga de VRAM exigida por `RERANK_LOCAL_MIB_MINIMO` (padrao 4500).
+- ACHADO QUE SIMPLIFICOU TUDO: os pesos carregam no proprio **env_transporte** (torch 2.14.0+cu130,
+  transformers 5.17.0, dentro da faixa >=5.16.1,<5.20.0 do card). NAO precisa do env_nemotron_parse
+  nem de subprocesso: a etapa vive dentro do programa de busca. O ADENDO_01 tinha partido o bloco 4
+  em duas etapas so por causa de ambiente, e isso nao era necessario.
+- Ligado em `indice.py buscar` (N_CANDIDATOS=40), `consulta_acervo.py` e, como OPCAO
+  (`--rerank-local`), em `pesquisa_problema.py`. `--sem-rerank` desliga nos tres.
+- QUEDA COM AVISO, nunca em silencio: sem GPU, sem pesos ou com erro, devolve a ORDEM VETORIAL e
+  carimba o aviso no campo `rerank` de TODO registro (em todos, nao so no primeiro, porque quem
+  chama corta a lista nos k primeiros; e no registro e nao no stderr, que se perde na ponte MCP).
+- MEDIDO, 24 itens de bench/suites/rerank_acervo_gabarito.json, 2 passadas, todas identicas:
+  | caminho | doc 1o | doc top5 | pag+-1 1o | pag+-1 top5 | s/pergunta |
+  |---|---|---|---|---|---|
+  | `indice.py buscar`, antes | 21/24 | 21/24 | 21/24 | 21/24 | 0,17 |
+  | `indice.py buscar`, depois | 22/24 | 23/24 | 21/24 | 23/24 | 0,9-1,3 |
+  | `consulta_acervo.py`, antes | 18/24 | 20/24 | 18/24 | 20/24 | 3,4 |
+  | `consulta_acervo.py`, depois | 22/24 | 23/24 | 21/24 | 23/24 | 11,6-12,6 |
+  O caminho `indice` BATE com o ADENDO_01 (21->22 e 21->23) e ESGOTA o teto: 23/24 e a cobertura da
+  busca em K, logo so se passa disso mexendo na BUSCA, nao na ordenacao.
+- O GANHO MAIOR ESTA NO `consulta_acervo` (+4 em 1o lugar), que e o que a ferramenta MCP
+  `consultar_acervo_referencias` usa, e ele tem controle historico: a medicao de 29/11 do
+  `rerank-8b` DA NUVEM neste mesmo caminho e gabarito deu o MESMO 18 -> 22 em 1o lugar. **O 1B
+  local iguala o 8B de nuvem, com nada saindo da maquina.** Nao era previsivel.
+- CUSTO: 2.998 MiB de VRAM; 1,5-2,5 s para 40 pares; e 2,3-9,3 s de CARGA, uma vez por processo.
+  Como cada chamada MCP e um processo novo, a carga e o custo dominante (~5-6 s dos ~8 s a mais).
+  PROPOSTA pendente: servico residente para o reordenador.
+- DEFEITO MEU, achado pela propria medicao e corrigido: a 1a versao descartava placa com qualquer
+  processo alheio acima de 300 MiB, copiando o vigia do bateria_gateway.py. So que la o alvo e a
+  VALIDADE DA MEDICAO e aqui e CABER, e o llama-server do papel `embeddings` (o embutidor da PROPRIA
+  busca) fica residente nas DUAS placas: as duas eram descartadas com 12.271 e 10.414 MiB livres e o
+  reordenador NUNCA entraria em producao. Agora so a VRAM livre decide. **Quem denunciou foi o aviso
+  de queda**: a passada saiu com os mesmos 18/24 de antes e o campo `rerank` dizia por escrito que
+  nao tinha sido aplicado. Sem o aviso teria virado "o rerank nao ajuda neste caminho". Licao geral:
+  guarda copiada de outro programa herda o OBJETIVO do outro programa, e aqui o objetivo era outro.
+- PROPOSTA com numero: K=20 da EXATAMENTE o mesmo acerto que K=40 no caminho `indice` (22/24 e
+  23/24 nos dois), pela metade do custo. Ficou em 40 porque o ADENDO fixou 40.
+
+### O rerank-8b DA NUVEM caiu, e isso atinge producao
+`nvidia/nemotron-3.5-rerank-8b`, que o `pesquisa_problema.py` usa POR PADRAO, devolve **HTTP 400
+"DEGRADED function cannot be invoked"** e **nao aparece mais no catalogo** (so modelos de embedding
+constam em /v1/models como "de recuperacao"). Controle no mesmo minuto: GET /v1/models 200 em 0,4 s
+e POST /v1/chat com super-vl 200 em 0,7 s. Nao e chave, nao e enlace, nao e a maquina: e a mesma
+`400 DEGRADED` que o ADENDO_01 achou nos embeddings, agora numa DEPENDENCIA DE PRODUCAO.
+A queda para o reordenador local acrescentada hoje ao `pesquisa_problema.py` entrou em uso no
+PRIMEIRO teste real. DECISAO PENDENTE DE MATEUS, agora com urgencia: tornar `--rerank-local` o
+padrao daquele fluxo. Nao fiz sozinho porque o 8B foi medido NAQUELE fluxo (29/11) e o 1B nao.
+
+### Tarefa B: nemotron-3.5-lightning-30b-a3b REPROVADO no papel `codigo`
+Pesos conferidos por TRES vias: sha256 local = sha256 da API do HF
+(`b09a3de2c7459c63590e23f4ddc52670d12dc7c28fd834e71cb6c917423b133b`, 18.898.091.616 bytes) e o
+digest do Ollama REPRODUZIU `f0e195c82a04` do ADENDO_01. Correcao de registro: o ADENDO_01
+registrou o digest do Ollama, nao o sha256 do GGUF; o sha256 fica registrado agora.
+Instrumento: `bateria_gateway.py` de 07/12 com os bracos trocados (importa as funcoes dele e os
+itens do bench), medindo pelo CAMINHO DE PRODUCAO (`llm.executar_local` com o cfg do papel).
+Condicao assimetrica e declarada: titular com `pensar:false` (o que o papel declara), lightning SEM
+o campo (a unica condicao em que ele funciona).
+| braco | teto saida | p1 p2 p3 | p90 | p90 quente | VRAM |
+|---|---|---|---|---|---|
+| titular gpt-oss:20b pensar=false | 2048 (papel) | 6/6 6/6 6/6 | 39,2 s | 6,2 s | 13.452 MiB |
+| lightning producao | 2048 (papel) | 4/6 4/6 4/6 | 32,6 s | 18,9 s | 19.042 MiB |
+| lightning pensar=false | 2048 (papel) | 3/6 3/6 3/6 | 11,1 s | 3,3 s | 19.042 MiB |
+| lightning producao | 4096 (bench) | 6/6 6/6 6/6 | 20,3 s | 20,2 s | 19.042 MiB |
+| titular, MESMA janela | 4096 (bench) | 6/6 6/6 6/6 | 9,4 s | 5,6 s | 13.452 MiB |
+- LIMITE DE INSTRUMENTO, e muda a leitura: os 2 itens que ele erra com o teto do PAPEL (`bpr` e
+  `gtfs_headway`) bateram nos 2.048 tokens de saida nas TRES passadas, e o erro e codigo CORTADO NO
+  MEIO (NameError 'bpr' nao definido, SyntaxError), nao codigo errado. O titular nunca passou de
+  511 tokens. Mesma familia do defeito da suite `auditoria` do ADENDO_01. Dai os bracos de 4096.
+- VEREDITO: (a) com o teto do papel acerta MENOS; com o teto igualado EMPATA; (b) no empate perde na
+  latencia, p90 20,3 s contra 9,4 s (mais que o dobro) e 20,2 contra 5,6 com o modelo quente;
+  (c) NAO fica co-residente com o papel `doc` (o Ollama despeja um para carregar o outro, com troca
+  de pid no meio da fase), enquanto o titular fica. REPROVADO nos tres. papeis.json intocado.
+- Fecha a pendencia 6 do ADENDO_01. Ressalva honesta: o 6/6 dele e real e inclui o `gtfs_headway`,
+  mas o titular de hoje tambem faz 6/6 nesse item desde 07/12. O argumento que o lightning tinha em
+  06/12 deixou de existir quando o papel trocou para o gpt-oss:20b.
+- Sozinho ele GERA MAIS RAPIDO que o titular (122,4 contra 92,5 tok/s) e mesmo assim e mais lento
+  por tarefa, porque pensa: 717 a 2.048 tokens por item contra 204 a 511 do titular. Tok/s nao
+  ordena modelo quando os bracos pensam diferente.
+- Controle de janela OK (braco do titular repetido no fim: mesmos 6/6, mesmo t por item) e o par de
+  controle do `paralelo.py` reproduziu 07/12 (43,8 contra 43,5 tok/s; 92,5 contra 92,6).
+- LIMPEZA: import do Ollama removido, GGUF de 18,9 GB apagado, 8 modelos de producao conferidos
+  inteiros (inclusive qwen2.5-coder:14b-fast). Disco 362 -> 348 GB, e a diferenca NAO e desta
+  tarefa: sao os 18 GB que o ADENDO_04 baixou em apertus_20261207 no mesmo periodo.
+- PENDENCIA NOVA: `max_tokens` 2048 do papel `codigo` trunca modelo que pensa SEM AVISAR. Hoje nao
+  afeta o titular, mas mede como errado qualquer candidato que pense. E `paralelo.py` acusa trabalho
+  alheio FALSO quando o modelo tem tag `:latest` (compara o nome sem o sufixo); contornado passando
+  o nome completo, sem alterar o programa de 07/12, que outros relatorios citam.

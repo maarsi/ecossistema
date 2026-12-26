@@ -3,12 +3,14 @@
 """indice.py - indice semantico local de acervo documental (LanceDB + papel 'embeddings' via Ollama).
 
   indice.py indexar <pasta> --nome <colecao> [--incluir-codigo]
-  indice.py buscar <colecao> "<pergunta>" [-k 6]
+  indice.py buscar <colecao> "<pergunta>" [-k 6] [--sem-rerank]
   indice.py validar <colecao> [-n 20]      valida com perguntas geradas sobre trechos sorteados
   indice.py listar
 
 Manuais de software e referencias genericas: excluir com --excluir e indexar em colecao propria.
 Tudo local. Cada trecho guarda arquivo e pagina. Reindexacao incremental por hash: so reprocessa o que mudou.
+A busca tem ETAPA FIXA de reordenamento local (Nemotron-3.5-Rerank-1B, bin/rerank_local.py) depois da
+busca vetorial; cai na ordem vetorial COM AVISO se a GPU nao estiver livre. Desliga com --sem-rerank.
 Formatos: PDF (PyMuPDF, por pagina), DOCX, DOC (via LibreOffice), MD, TXT; --incluir-codigo acrescenta .py e .sql.
 Dados (CSV, XLSX, SHP, ZIP) ficam de fora de proposito. PDF sem camada de texto e listado como pendente de OCR.
 """
@@ -21,6 +23,10 @@ BASE = Path("/mnt/nvme_lexar/datasets_sig/indices")
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 MODELO = json.loads((RAIZ / "config" / "papeis.json").read_text(encoding="utf-8"))["embeddings"]["modelo"]
 TAM, SOBRE, LOTE = 1200, 200, 32
+# Candidatos que a busca vetorial entrega ao reordenador local antes do corte em k. 40 e o mesmo
+# numero que o pesquisa_problema.py ja mandava ao reordenador da NVIDIA (MAX_CANDIDATOS), para que
+# os dois caminhos vejam conjuntos do mesmo tamanho.
+N_CANDIDATOS = 40
 EXCLUIR = ["_archive", "_to_delete", ".git", "__pycache__", ".venv"]
 DOCS, CODIGO = {".pdf", ".docx", ".doc", ".md", ".txt"}, {".py", ".sql"}
 
@@ -310,9 +316,21 @@ def indexar(pasta, nome, incluir_codigo, excluir_extra=(), via_docling=False,
         print(f"  pendente: {r['arquivo'][:90]} [{r['status']}]")
 
 
-def buscar(nome, pergunta, k=6, imprimir=True, filtro=None):
+def buscar(nome, pergunta, k=6, imprimir=True, filtro=None, sem_rerank=False):
     """filtro: expressao SQL sobre as colunas de metadado, por exemplo
-    "natureza = 'norma_manual' AND ano >= 2015". So funciona em colecao indexada com catalogo."""
+    "natureza = 'norma_manual' AND ano >= 2015". So funciona em colecao indexada com catalogo.
+
+    ETAPA FIXA DE REORDENAMENTO (adotada em 25/12/2026, ADENDO_02, decisao de Mateus): a busca
+    vetorial traz N_CANDIDATOS e o Nemotron-3.5-Rerank-1B LOCAL reordena esses candidatos pela
+    pergunta antes do corte em k. Nada sai da maquina. Fora da GPU, sem os pesos ou com erro, a
+    busca cai na ORDEM VETORIAL e AVISA no campo `rerank` de cada registro (e na primeira linha da
+    saida impressa), nunca em silencio. `sem_rerank=True` (ou --sem-rerank) desliga a etapa.
+
+    Medido no ADENDO_01 e reconferido no ADENDO_02, gabarito de 24 itens do acervo 40: documento
+    no top 5 de 21/24 para 23/24, que e a cobertura da propria busca em K=20, isto e, o rerank
+    extrai tudo o que o conjunto de candidatos tem. Em 1o lugar o ganho e de 1 item, que a regra
+    do ecossistema chama de empate tecnico.
+    """
     db = abrir(nome)
     if "trechos" not in db.table_names():
         sys.exit(f"ERRO: indice '{nome}' vazio ou inexistente.")
@@ -324,8 +342,19 @@ def buscar(nome, pergunta, k=6, imprimir=True, filtro=None):
         busca = busca.metric("cosine")
     if filtro:
         busca = busca.where(filtro, prefilter=True)
-    res = busca.limit(k).to_list()
+    # Com rerank a busca vetorial traz MAIS candidatos do que o pedido, porque o reordenador nao
+    # acha o que a busca nao trouxe: o teto dele e a cobertura da busca em N_CANDIDATOS.
+    res = busca.limit(k if sem_rerank else max(N_CANDIDATOS, k)).to_list()
+    info = None
+    if not sem_rerank and res:
+        sys.path.insert(0, str(RAIZ / "bin"))
+        import rerank_local
+        res, info = rerank_local.reordenar(pergunta, res)
+        rerank_local.anotar(res, info)
+    res = res[:k]
     if imprimir:
+        if info:
+            print(info["aviso"])
         for i, r in enumerate(res, 1):
             pg = f", p. {r['pagina']}" if r["pagina"] > 0 else ""
             cit = r.get("titulo") or r["arquivo"]
@@ -387,6 +416,9 @@ if __name__ == "__main__":
                     help="naturezas que passam pelo Docling quando ha catalogo")
     a2 = sub.add_parser("buscar"); a2.add_argument("nome"); a2.add_argument("pergunta"); a2.add_argument("-k", type=int, default=6)
     a2.add_argument("--filtro", help="SQL sobre metadado, ex: \"natureza = 'norma_manual' AND ano >= 2015\"")
+    a2.add_argument("--sem-rerank", action="store_true",
+                    help=f"desliga o reordenador local; fica na ordem vetorial dos k primeiros "
+                         f"(com ele ligado a busca traz {N_CANDIDATOS} candidatos e reordena)")
     a3 = sub.add_parser("validar"); a3.add_argument("nome"); a3.add_argument("-n", type=int, default=20)
     sub.add_parser("listar")
     a = ap.parse_args()
@@ -395,6 +427,6 @@ if __name__ == "__main__":
                 tuple(x.strip() for x in a.docling_para.split(",") if x.strip()),
                 a.subarea, a.pular_duplicatas, a.sem_docling, a.refazer_docling,
                 set(l.strip() for l in open(a.refazer_lista) if l.strip()) if a.refazer_lista else set())
-    elif a.cmd == "buscar": buscar(a.nome, a.pergunta, a.k, filtro=a.filtro)
+    elif a.cmd == "buscar": buscar(a.nome, a.pergunta, a.k, filtro=a.filtro, sem_rerank=a.sem_rerank)
     elif a.cmd == "validar": validar(a.nome, a.n)
     else: listar()
