@@ -6629,3 +6629,78 @@ o campo (a unica condicao em que ele funciona).
   /mnt/nvme_lexar/limpeza_apertus_20261226/manifesto_blobs_hf.tsv. Para remover modelo do HF use
   `hf cache delete` ou faca isso, nunca so `rm -rf models--*`.
 - Total liberado na Ubuntu: 25,4 GB (GGUF, ambiente, env) + 18,4 GB (pesos HF) = 43,8 GB.
+
+## 26/12/2026: ADENDO_03 - linha de base na 0.40.25, Qwen4 local destravado, e 3 candidatos Qwen medidos
+
+Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas em
+/mnt/nvme_lexar/bateria_nvidia_20261220/ (a03_*.py, a03_medicoes_*/, a03_quadro.md). 38 bracos,
+2 passadas cada, temperatura 0, nenhuma contaminada, ZERO chamada de inferencia em nuvem.
+`config/papeis.json` INTOCADO.
+
+- LINHA DE BASE: **nenhum titular piorou em acerto na 0.40.25**. Reproduziram exatamente, inclusive o
+  item que cada um erra: embeddings 10/10, visao 5/5, doc 4/4 (think:false), doc-longo 4/4,
+  codigo 6/6, raciocinio 8/8 em producao e 7/8 com think:false errando sempre `frota`.
+- NAO SE COMPARA LATENCIA COM 07/12 SEM ESTA RESSALVA: a **placa 0 esta a 150 W** (a 1 segue a 160 W)
+  desde o drop-in `/etc/systemd/system/gpu-ajustes.service.d/10-gpu0-150w.conf`, criado em 15/12 as
+  14h25m56s apos o Xid 79. Modelo repartido nas duas placas passa a ser limitado pela de 150 W, e
+  isso atinge `raciocinio-local`, `conferencia`, `codigo` e `doc` em producao. Diferenca de latencia
+  nesses bracos NAO e efeito da versao do Ollama. Placa 0 marcou 80 C sob carga (pendencia de 15/12
+  fala em 83 C); swap em 6 de 7 GB. Os dois para Mateus decidir.
+- ACHADO QUE VALE PARA O PAPEL `doc`, e nao depende de modelo novo: o titular qwen3:14b **acerta mais
+  e corre ~4x mais rapido com `pensar: false`** (4/4 e p90 9,1 s contra 3/4 e p90 35,8 s, mesmo ctx,
+  mesma janela). Isolado por braco proprio: a causa e o PENSAMENTO, nao o ctx. O item perdido
+  (`texto_valor_pagina`) e perdido com **marcador de pagina FABRICADO** (`<!-- pagina 7 -->` em volta
+  de trecho que o Docling poe na pagina 8), ou seja erro embrulhado em citacao falsa. Decisao de
+  Mateus: declarar `pensar: false` no papel `doc` custa uma linha.
+- `doc-longo` MEDIDO NA CONFIGURACAO REAL pela primeira vez (fecha parte da pendencia que o campo
+  `teste` do papel declarava desde 07/12): com o ctx_max 262144 que o papel declara, gemma4:12b faz
+  4/4 e ocupa **19.476 MiB nas DUAS placas** (8.174 + 11.302), contra 8.626 MiB em UMA com ctx 8192.
+  O contexto declarado CABE e cobra ~10,9 GB mais a segunda placa. Nada aqui diz respeito a
+  comportamento em relatorio de 100 paginas: os itens da suite sao curtos.
+- ITEM 3, QWEN4-35B-A3B: **o bloqueio da 0.40.19 acabou**. Pela tag oficial `qwen4:35b-a3b` da
+  biblioteca (digest 2590105c1e3f, igual ao `ollama-content-digest` do manifesto) ele carrega e
+  responde na 0.40.25: **8/8 em raciocinio e 6/6 em codigo**, e e o MAIS RAPIDO de toda a bateria em
+  raciocinio (p90 quente 6,2 s contra 37,9 s do titular), porque usa 8 dos 256 especialistas.
+  FRACAO EM CPU, lida no `load_tensors` e nao no `ollama ps`: 42/42 camadas em GPU (20,70 GB nas
+  duas placas) e **13,43 GB mapeados em CPU num unico tensor** (`per_layer_token_embd.weight`, lazy
+  read por mmap). O `/api/ps` declarou "100% GPU" para um arquivo de 36,98 GB: **nao use `ollama ps`
+  para decidir cabimento**, use `nvidia-smi` por processo mais o log do carregador.
+- ITEM 4, LEVANTAMENTO EM FONTE PRIMARIA (a03_levantamento_qwen.json): existe uma arvore inteira mais
+  nova que os titulares (Qwen3.5, 3.6, 3.8 e 4), **toda multimodal** (camada projector no manifesto),
+  **todas Apache-2.0** lidas no cartao do HF. Qwen4-35B-A3B tem **56,82 B de parametros totais**, nao
+  35 B, o que confirma por fonte independente o dimensionamento que o ADENDO_01 inferiu.
+  DEFEITO DE INSTRUMENTO QUE CORRIGE O REGISTRO DE 25/12: o endpoint
+  `registry.ollama.ai/v2/library/<nome>/tags/list` devolve **404 para TODO nome**, inclusive `qwen3`;
+  so o endpoint de MANIFESTO responde. Por isso o STATUS de 25/12 ("sem tag no registro para nenhum
+  candidato") esta errado: o `ollama-push-time` do manifesto do qwen4 marca 15/12 16h13, dez dias
+  antes. Sonda com controle negativo em a03_sonda_registro.py.
+- ITEM 4, VEREDITO DOS TRES CANDIDATOS (criterio pre-registrado no STATUS antes de qualquer passada;
+  todas as suites dos titulares estao NO TETO, logo nenhuma podia promover por acerto):
+  `qwen3-vl:8b-instruct` ATENDE em `doc` (4/4, p90 8,7 s, 9.066 MiB em UMA placa, contra 3/4, 18,0 s
+  e 12.764 MiB em DUAS), mas reprova em `visao` por erro real de contagem (4/5, sem teto nenhum).
+  `qwen3.8:27b` ATENDE em `raciocinio-local`/`conferencia` e e melhor em todos os eixos (8/8,
+  p90 24,3 s contra 63,2-93,9 s, 19.102 contra 24.180 MiB), mas reprova em `visao` e `codigo` por
+  custo. `qwen3.5:9b` reprovou nos quatro papeis.
+- LIMITE DE INSTRUMENTO QUE DOMINA A BATERIA, e e o achado mais reutilizavel dela: **os tetos de
+  saida dos papeis sao incompativeis com modelo que pensa por padrao, e toda a linha Qwen de 3.5 em
+  diante pensa por padrao**. O qwen3.5:9b bateu o teto nas QUATRO suites (400 em visao, 2048 em doc
+  e codigo, e ate os 4096 de raciocinio) e o conferidor leu resposta cortada como resposta errada:
+  no teto do papel ele faria 4/5, 2/4, 1/6 e 6/8, e com teto suficiente faz 4/5, 3/4, 4/6 e **8/8**.
+  Toda suite foi refeita com teto elevado e o TITULAR remedido no mesmo teto e na mesma janela.
+  Isto da urgencia a pendencia (4) do ADENDO_02 (avisar quando o max_tokens do papel truncar).
+- AMBIGUIDADE DO MEU CRITERIO, declarada e depois RESOLVIDA POR MEDICAO: em `codigo` o primeiro braco
+  do titular deu p90 25,3 s (inflado pela carga fria) contra 19,8 s do qwen3.8, e pela LETRA do
+  criterio o candidato passaria. O braco de controle de janela, pre-registrado justamente para isso,
+  deu 13,1 s, e o de teto elevado 10,9 s: com o par na mesma janela nenhum candidato tem p90 menor.
+  Registrado porque o criterio quase entregou a resposta errada.
+- OUTRA PENDENCIA ABERTA: `estimar_tokens` do gateway e pessimista por ~1,8x em documento convertido
+  (20.201 estimados contra 11.146 reais do tokenizador), e com isso o caminho de PRODUCAO RECUSA
+  documento que caberia. Foi o que invalidou meu primeiro braco de controle de `doc` (1/1 com 3
+  falhas de chamada, preservado em a03_medicoes_base/).
+- `qwen3-coder:30b` (18,56 GB, Apache-2.0, cabe nas duas placas) NAO foi medido, por causa do limite
+  de tres candidatos do ADENDO. E o candidato obvio para `codigo`, unico papel onde nenhum dos tres
+  escolhidos chegou perto do titular. Primeira recomendacao de proxima bateria.
+- LIMPEZA: `qwen3.5:9b` (6,6 GB) e `qwen4:35b-a3b` (36 GB) REMOVIDOS do Ollama e do disco;
+  `qwen3-vl:8b-instruct` (6,2 GB) e `qwen3.8:27b` (17 GB) MANTIDOS por haver decisao pendente de
+  Mateus (mesmo precedente do rerank-1B no ADENDO_01). Os 8 modelos de producao conferidos inteiros,
+  com os digests da serie historica. Disco 372 GB no inicio, 350 GB ao final.
