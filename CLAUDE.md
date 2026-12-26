@@ -6704,3 +6704,15 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
   `qwen3-vl:8b-instruct` (6,2 GB) e `qwen3.8:27b` (17 GB) MANTIDOS por haver decisao pendente de
   Mateus (mesmo precedente do rerank-1B no ADENDO_01). Os 8 modelos de producao conferidos inteiros,
   com os digests da serie historica. Disco 372 GB no inicio, 350 GB ao final.
+
+## 26/12/2026 (tarde): ADENDO_03 concluido e duas trocas de titular decididas por Mateus
+- Linha de base na 0.40.25: nenhum titular piorou (relatorio bench/resultados/20261225_adendo03.md, commit 67014a8).
+- doc: qwen3:14b -> qwen3-vl:8b-instruct. 4/4, p90 8,7 s, 9,1 GB em UMA placa, contra 3/4 (citacao de pagina
+  fabricada), p90 18,0 s e duas placas do anterior como rodava. Ele ERRA a contagem da suite visao: nao assume visao.
+- raciocinio-local e conferencia: gemma4:31b -> qwen3.8:27b. 8/8, p90 24,3 s, 19,1 GB contra 8/8, p90 63-94 s,
+  24,2 GB. Pendencia: o pensamento dele e graduado e o caminho local so manda o booleano pensar (roda no medium).
+- Prova em chamada real apos a troca (bin/llm.py --papel): doc respondeu certo em 6,9 s; conferencia respondeu
+  15 (frota 90/6) em 49 s, carregando 19 GB nas duas placas.
+- qwen3:14b e gemma4:31b continuam instalados para reversao; copia em config/papeis.json.antes_adendo03_20261226.
+- Mateus: qwen4:35b-a3b fica removido; qwen3-coder:30b NAO sera medido agora.
+- Placa 0 chegou a 80 C sob carga com 150 W (que ja e o minimo dela): o remedio que sobra e o fluxo de ar do gabinete.

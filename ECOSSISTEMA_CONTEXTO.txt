@@ -201,7 +201,7 @@ Modelo novo so entra no ecossistema depois de vencer o titular na bateria de
 testes (bench/bench.py), com repeticao; diferenca de um item e empate tecnico.
 
 5.1 Papeis LOCAIS (rodam na Ubuntu; podem receber dado sigiloso)
-  doc ................ qwen3:14b
+  doc ................ qwen3-vl:8b-instruct (desde 26/12/2026; cabe em uma placa)
                        Ler, extrair e resumir documentos, inclusive sigilosos;
                        acima de ~30 paginas usar --partes.
   doc-longo .......... gemma4:12b
@@ -209,10 +209,10 @@ testes (bench/bench.py), com repeticao; diferenca de um item e empate tecnico.
   codigo ............. gpt-oss:20b
                        Rotinas longas e repetitivas que serao executadas e
                        testadas em seguida.
-  raciocinio-local ... gemma4:31b
+  raciocinio-local ... qwen3.8:27b (desde 26/12/2026)
                        Segunda opiniao sobre derivacao ou calculo com dado
                        sigiloso.
-  conferencia ........ gemma4:31b
+  conferencia ........ qwen3.8:27b (desde 26/12/2026)
                        Conferencia de calculo ou rotina critica antes do
                        entregavel, sob demanda.
   visao .............. qwen2.5vl:7b
