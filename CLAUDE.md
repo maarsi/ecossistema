@@ -372,6 +372,97 @@ CANDIDATO REGISTRADO. O que precisaria ser verdade para mudar: empatar com o tit
 raciocinio E em doc, nao so na suite que esta no teto. Relatorio didatico em
 /media/mateus/DADOS_01/95 - TEMP/apertus_20261207_RELATORIO.md.
 
+## apertus_windows_20261225: Apertus 1.5 8B medido na RTX 3060 do Windows, e o bloqueio do Ollama acabou
+Fecha a pergunta que a secao `apertus_20261207` deixou aberta. Rodou em paralelo ao ADENDO_02, sem
+tocar nas GPUs da Ubuntu. Relatorio em bench/resultados/20261225_adendo04_apertus_windows.md.
+OS PESOS NUNCA SUMIRAM, e isto corrige a premissa da tarefa: os GGUF foram apagados em 07/12 as
+21h04m29s pela PROPRIA sessao daquela tarefa, POR DECISAO DE MATEUS por pop-up (ultima linha de
+apertus_20261207/logs/diario.md, corroborada pela mtime da pasta, que parou naquele segundo); os
+pesos oficiais seguem intactos no cache do HF. ARMADILHA DE INSTRUMENTO que enganou o enunciado e
+vale para qualquer modelo: `du -sh` na pasta do repositorio do HF da 472K mesmo com 18,4 GB de peso
+presentes, porque o cache novo guarda os blobs num armazem por conteudo
+(~/.cache/huggingface/hub/blobs/<xx>/<sha256>) e a pasta do repositorio so tem SIMBOLICOS. Medir a
+pasta NAO mede se o peso esta no cache; quem mede e resolver cada simbolico (`stat -L`).
+CONVERSAO REPRODUTIVEL BIT A BIT: refeitos com o mesmo llama.cpp (commit 5c28615, nao atualizado),
+os tres GGUF sairam IGUAIS aos de 07/12 em tamanho exato e em sha256 (BF16 3c37808e4ae9, Q8_0
+a52b7bef6b25 e 9.160.473.856 bytes, Q4_K_M 5770d6b1892d e 5.375.114.496 bytes). Perder GGUF desta
+conversao custa 6 minutos de maquina, nao um download. Procedencia conferida em tres camadas: sha256
+contra o oid declarado COM token (regra 13), o oid de hoje contra o oid declarado em 07/12 (11
+arquivos iguais, 0 diferentes) e a revisao. ATENCAO ao citar a revisao: o repositorio recebeu dois
+commits em 25/12/2026 ([gh-mirror] Sync apertus_1.5), mas o UNICO arquivo alterado e o README.md;
+pesos, config.json, chat_template.jinja, generation_config.json e tokenizer_config.json seguem com
+ultimo commit em 24/07/2026.
+O BLOQUEIO DE 07/12 ACABOU: o Ollama 0.40.25 do Windows CARREGA o Apertus 1.5 (model_info traz
+apertus.vocab_size 266752 e apertus.vocab_size_out 131072, a cadeia que faltava no 0.40.19). Os dois
+GGUF foram enviados da Ubuntu pela rede sem intervencao de Mateus (POST /api/blobs a 40 MiB/s, 217 s
+para o Q8_0 e 127 s para o Q4_K_M, com HEAD de conferencia no destino) e rodam a 100% GPU.
+TRES ACHADOS SOBRE O /api/create DO 0.40.25, cada um medido antes de servir de base para qualquer
+outra coisa: (1) ele NAO aceita mais o Modelfile como texto ({"modelfile":...} responde "neither
+'from' or 'files' was specified"); o caminho e {"files": {...}} com o blob. (2) ele IGNORA o campo
+`template` para este modelo e usa o Jinja OFICIAL embutido no GGUF, conferido com um modelo sonda de
+nome proprio, criado e apagado para isso: o template gravado tem 16.614 bytes, exatamente o tamanho
+do chat_template.jinja do cartao. Isso NAO e perda, e o template oficial, com Deliberation: disabled
+por padrao. `system`, `stop`, `temperature` e `num_ctx` entram normalmente. (3) BOS NAO fica
+duplicado, medido pelo prompt_eval_count em tres caminhos (templated 67, raw sem <s> 67, raw com <s>
+68): o caminho do bench produz a renderizacao oficial com UM BOS. A armadilha de BOS de 07/12 nao
+morde nesta versao.
+VRAM NA RTX 3060, por /api/ps (ressalva: num host Windows sem agente nao da para cumprir a regra 10
+da secao 5, que manda decidir pelo nvidia-smi por processo; o numero e do gerenciador): com ctx 4096
+titular 3.028, Q8_0 8.200, Q4_K_M 5.111 MiB; com ctx 8192 3.688 / 8.716 / 5.701; com ctx 16384 (suite
+doc) 4.856 / 9.748 / 6.741. TODOS a 100% GPU, nenhum vazamento para CPU, todos abaixo do corte de
+11.264 MiB fixado em 07/12. Carga a frio 3,7 a 4,0 s do titular contra 5,2 a 10,0 s do Apertus.
+RESULTADO, 36 bracos (4 suites x 3 modelos x 3 passadas), temperatura 0, pensamento desligado,
+controle na MESMA janela e na mesma placa, bracos intercalados:
+| suite | titular qwen3:4b-instruct | apertus q8_0 | apertus q4_k_m |
+|---|---|---|---|
+| leve_estruturada (28) | 28/28, p90 2,0 s | 28/28, p90 5,3 s | 28/28, p90 2,7 s |
+| leve (11) | 9/11, p90 1,2 s | 9/11, p90 6,0 s | 10/11, p90 3,5 s |
+| raciocinio (8), informacao | 5/8, p90 51,4 s | 5/8, p90 23,2 s | 3/8, p90 12,9 s |
+| doc (4), informacao | 4/4, p90 15,1 s | 1/4, p90 20,8 s | 1/4, p90 13,2 s |
+As TRES passadas deram numeros IDENTICOS em acerto e p90 nos 12 bracos, sem a oscilacao a
+temperatura 0 que apareceu em 04/12 e sem o efeito da regra 14 (cache de prefixo), porque aqui quem
+serve e o Ollama e cada item tem prompt proprio. Vazao: 91,0 a 92,8 tok/s do titular contra 37,6 a
+59,9 do Apertus na mesma placa.
+NAO PROMOVIDO, e o motivo e RITMO e nao acerto: pelo criterio pre-registrado antes de medir (acerto
+igual ou melhor nas 3 passadas, p90 ate 1,50x o do titular, 100% GPU abaixo de 11.264 MiB), as duas
+quantizacoes passam em acerto e em cabimento e reprovam em p90 (Q8_0 2,65x e 5,00x; Q4_K_M 1,35x na
+leve_estruturada e 2,92x na leve). AMBIGUIDADE DECLARADA, nao resolvida a favor de quem mediu: o
+pre-registro nomeou as duas suites no criterio de acerto e NAO nomeou suite no de p90; pela leitura
+estrita (as duas suites) o Q4_K_M reprova, pela leitura literal do ADENDO (o p90 se refere a
+leve_estruturada, a unica suite que a frase nomeia) o Q4_K_M ATENDERIA o criterio inteiro. Quem
+decide e Mateus. config/papeis.json NAO foi tocado.
+RESSALVA OBRIGATORIA AO CITAR: a leve_estruturada esta NO TETO, 252 de 252 observacoes certas
+somando os 9 bracos. Suite no teto nao ordena modelo, e o empate em 28/28 satisfaz o criterio de
+acerto pela via mais fraca possivel. A unica suite que mostrou diferenca de acerto foi a leve, onde
+o Q4_K_M ficou UM item acima do titular nas tres passadas, acertando justamente os dois que o titular
+erra (clas_tarifa, com o TARFA de 03/12, e traducao_tecnica) e errando um que ele acerta.
+MODOS DE FALHA REPLICADOS, o que valida a medicao: o Apertus repetiu os de 07/12 (resumo_corredor cai
+SO por tamanho; reescrita_formal cai no Q8_0 por omitir um numero e PASSA no Q4_K_M, ou seja o 10/11
+contra 9/11 entre as quantizacoes e um numero esquecido, nao qualidade) e o doc deu 1/4 nas duas
+quantizacoes, o MESMO 1/4 de 26/11 (transformers) e de 07/12 (llama-server): propriedade do modelo,
+nao do runtime. O titular repetiu os dois erros de 03/12.
+INVERSAO QUE IMPORTA PARA UM EVENTUAL PAPEL NOVO: a desvantagem de ritmo do Apertus existe nas
+tarefas CURTAS, que sao as do papel leve-windows, e se INVERTE na tarefa longa: em raciocinio o Q8_0
+e mais de duas vezes mais rapido que o titular (p90 23,2 s contra 51,4 s) com o mesmo acerto 5/8,
+porque o titular escreve a conta inteira antes de responder. O Q4_K_M, porem, perde acerto em
+raciocinio (3/8 contra 5/8 do Q8_0): as duas quantizacoes NAO sao equivalentes, cada uma ganha numa
+suite e perde na outra.
+DEFEITO DE INSTRUMENTO DESTA TAREFA, achado na passada 1 e corrigido antes de qualquer numero entrar
+no criterio: o bench.py grava resultados/<AAAAMMDD_HHMM>_<suite>.json com MINUTO de resolucao, entao
+dois bracos da MESMA suite que terminam no mesmo minuto caem no MESMO nome e o segundo SOBRESCREVE o
+primeiro. Um arnes que procure "arquivo novo na pasta" registra o segundo braco como 0/0 quando o
+bench mediu 9/11, e o primeiro perde o detalhe por item. Quem medir varios bracos da mesma suite em
+sequencia copia o arquivo para nome unico na hora. A passada 1 foi descartada e refeita inteira.
+FECHAMENTO: os dois modelos foram REMOVIDOS do Ollama do Windows (DELETE 200 nos dois, titular
+qwen3:4b-instruct-2507-q4_K_M intocado e testado depois) e os GGUF Q8_0 e Q4_K_M FICAM na Ubuntu em
+/mnt/nvme_lexar/apertus_20261207/gguf/ com SHA256SUMS.txt, para o ADENDO_03 usar no Ollama novo da
+Ubuntu. O bf16 foi apagado (so servia para requantizar e sai identico em 3 min 33 s). Reverter, se
+Mateus adotar o Q4_K_M, custa um envio de 127 s.
+PENDENCIA DE 09/12 ATENDIDA: "com 12 GB, avaliar por bateria um modelo maior para o papel
+leve-windows (cabe um 8B-14B quantizado)" era a pendencia (2) daquela data. Avaliado: cabe, carrega,
+empata ou ganha em acerto e perde em ritmo. Segue CANDIDATO REGISTRADO, agora na placa certa e com os
+dois lados no MESMO runtime, que eram as duas ressalvas de 07/12.
+
 ---------------------------------------------------------------------------------------------------------------
 # DIARIO (historico de 22/09 a 23/11/2026)
 
