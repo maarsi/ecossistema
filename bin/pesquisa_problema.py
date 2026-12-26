@@ -38,7 +38,7 @@ script com pergunta que contenha dado de cliente.
      bloco escrito por codigo.
 
 Uso:
-  pesquisa_problema.py "<pergunta>" [-k 8] [--json] [--subarea a,b] [--sem-rerank]
+  pesquisa_problema.py "<pergunta>" [-k 8] [--json] [--subarea a,b] [--sem-rerank] [--rerank-nuvem]
                        [--sem-decomposicao] [--sem-suficiencia] [--log arquivo.jsonl]
   pesquisa_problema.py "<pergunta>" --pratica
   pesquisa_problema.py "<pergunta>" --pratica --pratica-excluir-fonte Mateus   (medicao hold-out)
@@ -601,11 +601,12 @@ def _rerank_recursivo(pergunta, passagens, indices, logits, recusados, chamadas,
     _rerank_recursivo(pergunta, passagens, indices[meio:], logits, recusados, chamadas, limite_chamadas)
 
 
-def reordenar(pergunta, cands, local=False):
+def reordenar(pergunta, cands, local=True):
     """Reordena pela pergunta ORIGINAL. Devolve (lista_ordenada, info).
 
-    local=True (--rerank-local): usa o Nemotron-3.5-Rerank-1B LOCAL e NADA SAI DA MAQUINA neste
-    passo. Nao e o padrao deste script, e a razao esta no fim desta funcao.
+    local=True (PADRAO desde 26/12/2026): usa o Nemotron-3.5-Rerank-1B LOCAL e NADA SAI DA MAQUINA
+    neste passo. Decisao de Mateus: em empate, modelo local antes de modelo de nuvem; e o rerank-8b
+    da NVIDIA saiu do catalogo (HTTP 400 DEGRADED, 25/12). local=False (--rerank-nuvem) usa a nuvem.
 
     Falha total da nuvem: desde 25/12/2026 cai no reordenador LOCAL antes de cair na ordem
     vetorial crua, porque o local foi MEDIDO melhor que a ordem vetorial no mesmo acervo (top 5 de
@@ -1262,7 +1263,7 @@ def contradicoes(texto):
 
 
 # ------------------------------------------------------------------------------------ fluxo
-def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, rerank_no_local=False,
+def pesquisar(pergunta, k=8, subarea="", filtro=None, usar_rerank=True, rerank_no_local=True,
               decompor_pergunta=True,
               avaliar_suficiencia=True, max_candidatos=MAX_CANDIDATOS, temperatura=0.2,
               dois_niveis=False, filtrar_estrutura=True, documentos=DOCUMENTOS_NIVEL2,
@@ -1560,10 +1561,12 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--sem-rerank", action="store_true", help="fica na ordem local de similaridade")
     ap.add_argument("--rerank-local", action="store_true",
-                    help="reordena com o Nemotron-3.5-Rerank-1B LOCAL em vez do rerank-8b da "
-                         "NVIDIA: nada sai da maquina NESTE passo (a decomposicao e a resposta "
-                         "seguem indo para a nuvem). Nao e o padrao: o rerank-8b deste fluxo foi "
-                         "medido em 29/11/2026 e o 1B local nao foi medido NESTE fluxo")
+                    help="mantido por compatibilidade: o reordenador LOCAL (Nemotron-3.5-Rerank-1B) "
+                         "ja e o PADRAO desde 26/12/2026 (decisao de Mateus: local antes de nuvem "
+                         "em empate). Nada sai da maquina NESTE passo")
+    ap.add_argument("--rerank-nuvem", action="store_true",
+                    help="usa o rerank-8b da NVIDIA (nuvem) em vez do local; se a nuvem falhar, "
+                         "cai no local. So material publico (acervo ref40_*)")
     ap.add_argument("--sem-decomposicao", action="store_true",
                     help="busca so a pergunta original (serve de controle na medicao)")
     ap.add_argument("--sem-suficiencia", action="store_true", help="nao julga a cobertura")
@@ -1602,7 +1605,7 @@ def main():
     ap.add_argument("--log", help="acrescenta o resultado completo a este arquivo .jsonl")
     a = ap.parse_args()
     res = pesquisar(a.pergunta, k=a.k, subarea=a.subarea, filtro=a.filtro,
-                    usar_rerank=not a.sem_rerank, rerank_no_local=a.rerank_local,
+                    usar_rerank=not a.sem_rerank, rerank_no_local=not a.rerank_nuvem,
                     decompor_pergunta=not a.sem_decomposicao,
                     avaliar_suficiencia=not a.sem_suficiencia, max_candidatos=a.max_candidatos,
                     temperatura=a.temperatura,

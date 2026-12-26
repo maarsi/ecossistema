@@ -6606,3 +6606,18 @@ o campo (a unica condicao em que ele funciona).
   afeta o titular, mas mede como errado qualquer candidato que pense. E `paralelo.py` acusa trabalho
   alheio FALSO quando o modelo tem tag `:latest` (compara o nome sem o sufixo); contornado passando
   o nome completo, sem alterar o programa de 07/12, que outros relatorios citam.
+
+## 26/12/2026: decisoes de Mateus apos os ADENDO_02 e 04, e Ollama 0.40.25 na Ubuntu
+- REGRA NOVA: em EMPATE de medicao, modelo LOCAL tem preferencia sobre modelo de NUVEM.
+- Por isso o reordenador local (Nemotron-3.5-Rerank-1B) virou PADRAO tambem em bin/pesquisa_problema.py
+  (antes era o rerank-8b da NVIDIA, que saiu do catalogo em 25/12). `--rerank-nuvem` escolhe a nuvem;
+  `--rerank-local` segue aceito, sem efeito. Testado 26/12: "[rerank-local] APLICADO", rc 0.
+  N_CANDIDATOS fica 40 no indice.py (Mateus).
+- APERTUS EXCLUIDO do ecossistema (Mateus): no Windows os dois modelos ja tinham sido removidos pelo
+  ADENDO_04 (blobs conferidos ausentes por HEAD /api/blobs, 404 nos tres sha256); na Ubuntu apagados,
+  com manifesto antes, GGUF, ambiente llama.cpp da conversao, Modelfiles, cache HF (18 GB),
+  /mnt/nvme_lexar/envs/apertus, ~/README_apertus e os scripts e logs em ~/.claude_jobs. Manifesto em
+  /mnt/nvme_lexar/limpeza_apertus_20261226/. Ficam so os registros em texto (relatorios, medicoes,
+  licencas) e bench/apertus_servidor.py, que e o servidor generico do prefixo hf: do bench.
+- Ollama da Ubuntu 0.40.19 -> 0.40.25 por Mateus as 12h21 (bin/atualizar_ollama.sh): MODELOS IGUAIS,
+  drop-ins preservados, binario antigo em /usr/local/bin/ollama.0.40.19.bak. ADENDO_03 lancado 12h32.
