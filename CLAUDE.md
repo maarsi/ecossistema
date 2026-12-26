@@ -6621,3 +6621,11 @@ o campo (a unica condicao em que ele funciona).
   licencas) e bench/apertus_servidor.py, que e o servidor generico do prefixo hf: do bench.
 - Ollama da Ubuntu 0.40.19 -> 0.40.25 por Mateus as 12h21 (bin/atualizar_ollama.sh): MODELOS IGUAIS,
   drop-ins preservados, binario antigo em /usr/local/bin/ollama.0.40.19.bak. ADENDO_03 lancado 12h32.
+- ARMADILHA no apagamento do Apertus (26/12): o cache do Hugging Face desta maquina guarda os pesos num
+  armazem COMPARTILHADO (~/.cache/huggingface/hub/blobs/<xx>/<arquivo>), e a pasta models--<repo> so tem
+  atalhos. Apagar a pasta do repositorio NAO libera nada: os 11 arquivos do Apertus (18,44 GB) ficaram
+  orfaos ate serem achados pelo sha256 do conteudo (conferencia_sha256.json da tarefa de 07/12), com
+  checagem de que nenhum outro repositorio aponta para eles. Manifesto em
+  /mnt/nvme_lexar/limpeza_apertus_20261226/manifesto_blobs_hf.tsv. Para remover modelo do HF use
+  `hf cache delete` ou faca isso, nunca so `rm -rf models--*`.
+- Total liberado na Ubuntu: 25,4 GB (GGUF, ambiente, env) + 18,4 GB (pesos HF) = 43,8 GB.
