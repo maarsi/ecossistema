@@ -6354,3 +6354,69 @@ O Ollama do Windows se atualizou sozinho para 0.40.21 (leve-windows foi medido e
 - ARMADILHA: apos o upgrade o grubby seguia com o kernel antigo como padrao; corrigido com grubby --set-default.
 - venv_lote identico ao Zurich (pip freeze igual, pyproj 336625.13185692334), teste de OCR aprovado, Syncthing receiveonly pareado com a Ubuntu (a CLI do syncthing da Ubuntu entrou em panic no 'devices add' com dois --addresses: usado o REST), Tailscale 1.106.6 com --ssh.
 - 24/12 13h20: 1a tentativa no kernel 7.3.10 falhou (initramfs ausente: dracut falhou no posttrans do kernel-core por zstd 1.5.7 x libzstd 1.6.0 misturados no meio da transacao). Regerado com dracut -f; boot OK no 7.3.10 com Wi-Fi. REGRA: apos atualizar kernel, conferir /boot/initramfs-<kver>.img E modinfo -k <kver> wl antes de reiniciar.
+
+## 25/12/2026: bateria dos candidatos NVIDIA (ADENDO_01) executada; NENHUMA troca de titular
+Relatorio completo: `bench/resultados/20261220_bateria_nvidia.md`. Pasta: /mnt/nvme_lexar/bateria_nvidia_20261220.
+`bench.py --autoteste` aprovado antes. Catalogo da chave: os MESMOS 33 modelos de 20/12.
+- EMBEDDINGS (pgt_paiva, 3.095 trechos, 20 perguntas CONGELADAS, 2 passadas, tudo reproduziu exato):
+  titular qwen3-embedding:4b (df5bd2e3c74c) 8/20 em 1o e 15/20 no top 5, pelo indice de PRODUCAO e
+  recalculado em memoria (os dois caminhos batem). Nemotron-3.5-Embed-1B Q8_0 faz 6/20 e 18/20 em 1/3 do
+  tempo; o 8B faz 7/20 e 17/20 e e 1,7x MAIS LENTO que o titular. Nao e vitoria, e TROCA DE PERFIL: pior em
+  1o lugar, melhor no top 5 (que e como o acervo e lido). Trocar o papel obrigaria a REINDEXAR 28 colecoes.
+- CUIDADO AO CITAR: os 11/20 e 18/20 de 22/09 sao de OUTRAS perguntas. `indice.py validar` gera pergunta
+  nova a cada chamada (so a AMOSTRA tem semente). Nao sao a mesma medida. E `validar()` esta QUEBRADO hoje
+  (chama chamar_local sem pensar=False, o qwen3:14b devolve vazio e levanta IndexError).
+- O PREFIXO DE RECUPERACAO E METADE DO MODELO: Embed-1B com o prefixo oficial (`query:`/`passage:`, lido do
+  chat_template.jinja da NVIDIA) faz 6/20 e 18/20; SEM o prefixo, os mesmos pesos fazem 2/20 e 6/20.
+- EMBEDDINGS NA NUVEM BLOQUEADO PELO PROVEDOR: nemotron-3.5-embed-1b e -8b dao HTTP 400 "DEGRADED function
+  cannot be invoked" em 42 tentativas ao longo de ~2 h, enquanto /v1/models da 200, o /v1/chat da NVIDIA da
+  200 e o DeepSeek da 200. CASO NOVO da tabela de diagnostico: 400 DEGRADED = funcao publicada e degradada no
+  provedor; nao mexer em chave nem em codigo. E, para embeddings, A LISTAGEM NAO E PROVA: embed-qa-4 e
+  llama-3.2-nv-embedqa-1b-v1 aparecem em /v1/models e dao 404 "Not found for account" na inferencia.
+- RACIOCINIO LOCAL: nemotron-3.5-lightning-30b-a3b (GGUF Q4_0 do ggml-org, outro peso que o da tag removida)
+  REPRODUZ o achado de 06/12: 0/8 com think:false e 7/8 na condicao de producao, nas 2 passadas. Em codigo faz
+  6/6 contra 5/6 do controle qwen3:30b-a3b e acerta o `gtfs_headway` que o titular de `codigo` erra desde
+  22/09, a 14,4 s contra 17,3 s. Empate tecnico pela regra; nao trocar, mas comparar com gpt-oss:20b fica pendente.
+- QWEN4-35B-A3B LOCAL NAO RODOU, e nao foi por VRAM: `unknown pre-tokenizer type: 'qwen4'` no llama.cpp do
+  Ollama 0.40.19. Repetir depois de atualizar. Dois numeros que ficam: o modelo e MAIOR que o nome (BF16 =
+  112,81 GB, ~56 B de parametros, logo o Q4_K_M ocupa 35,18 GB e NAO cabe nos 32 GB das duas placas); e todo
+  GGUF de arquivo unico nessa faixa e derivado de terceiro (uncensored, distilado), que mediria outra coisa.
+  O Ollama ACEITA GGUF partido, mas exige `FROM ...-*.gguf` com glob; apontar so a parte 1 da "invalid split GGUF".
+- RACIOCINIO NA NUVEM: suite raciocinio SATURADA, 8/8 para os quatro. Decide a latencia e o titular ganha de
+  longe: deepseek-flash 1,8-2,0 s de media; kimi-k3.1-pro (pela Moonshot) 8,7 s; super-vl-120b 10,9 s;
+  qwen4-35b-a3b 22,9-25,0 s. Nenhum desafiante entra. A suite precisa de itens mais dificeis para voltar a servir.
+- KIMI-K3.1-PRO PELA CHAVE NVIDIA NAO FUNCIONA, com controle: HTTP 504 do gateway e 1.274,7 s sem resposta,
+  enquanto o MESMO modelo responde em 10,9 s pela API da Moonshot e outros dois modelos respondem 200 pelo
+  mesmo endpoint da NVIDIA no mesmo minuto. O sucessor do kimi-k3 existe e serve, mas pela Moonshot.
+  LEMBRETE: o papel `auditor-kimi` ainda aponta para `kimi-k3`, que saiu do catalogo em 21/11.
+- A SUITE AUDITORIA ESTAVA IMPOSSIVEL DE MEDIR, e o defeito era do instrumento: com os 4.096 tokens de saida
+  que ela chumba, o proprio deepseek-flash gasta tudo pensando (16.413 caracteres de raciocinio) e devolve
+  VAZIO; de 4 a 7 dos 9 itens viravam falha de chamada em TODOS os bracos. Com 16.384 tokens, igual para
+  todos: falha de chamada 0/9. Resultado: deepseek 8/9 e 8/9; kimi-k3.1-pro 8/9 e 8/9 porem a 200-221 s por
+  item; qwen4 7/8 a 483 s por item (72 min a passada); super-vl 6/9. qwen4 e super-vl ficaram com 1 passada
+  so (interrompi de proposito: ja reprovados por latencia e o provedor instavel custaria 2-3 h a mais).
+- E A SUITE AUDITORIA NAO E REPETIVEL o bastante para ordenar modelo: o MESMO deepseek-flash, nas MESMAS
+  condicoes e a temperatura 0, fez 6/9 numa rodada e 8/9 em outra. DIFERENCA DE ATE 2 ITENS NESSA SUITE E
+  RUIDO DO INSTRUMENTO. Detalhe que vale mais que o placar: os QUATRO modelos erram o mesmo item de CONTROLE
+  (`c_frota_correta`), isto e, apontam defeito onde nao ha.
+- PARSE E RERANK 3.5: continuam fora da chave, e NAO existe imagem NIM para eles (a busca no NGC lista
+  nemotron-parse, -v1.2, -v2.0, nemoretriever-parse, nemotron-rerank e varios NIM nemotron-3.5, e nenhum dos
+  dois). Caminho e vLLM/Transformers dos pesos do HF. Tamanhos oficiais: Parse 0,63 B / 2,70 GB; Rerank-1B
+  1,55 B / 3,11 GB; Rerank-8B 8,38 B / 16,76 GB, todos OpenMDW-1.1: CABEM em 2x16 GB.
+- RERANK MEDIDO E E O MELHOR CUSTO-BENEFICIO DA BATERIA: Nemotron-3.5-Rerank-1B rodando no env_nemotron_parse
+  que ja existia (sem instalar nada), sobre os 24 itens de bench/suites/rerank_acervo_gabarito.json, com os
+  MESMOS 20 candidatos nos dois bracos: a busca atual faz 21/24 em 1o e 21/24 no top 5; com rerank vai a 22/24
+  e 23/24 (documento) e 21/24 e 23/24 (pagina +-1), identico nas 2 passadas, a 0,4-0,5 s por pergunta e 3,11 GB.
+  Os 23/24 sao EXATAMENTE o teto do conjunto de candidatos: o rerank extraiu tudo o que havia. E NAO exige
+  reindexar nada, porque entra depois da busca.
+- DEFEITO DE INSTRUMENTO DO BENCH, encontrado e contornado sem tocar no bench.py: `bench.gerar` so captura
+  SystemExit, entao um ReadTimeout de provedor DERRUBA a suite inteira por traceback, e em suite_raciocinio
+  uma falha de transporte virava ok=False (resposta errada do modelo). Arnes proprio na pasta da tarefa
+  (bench_nuvem_adendo01.py e bench_local_adendo01.py, monkeypatch no modelo do bench_producao.py de 06/12).
+  PROPOSTAS PENDENTES, nenhuma aplicada: levar esse tratamento para o bench.py; subir o orcamento de saida da
+  suite auditoria; medir a repetibilidade dela; e pensar=False no indice.py:validar().
+- LIMPEZA: nenhum candidato venceu, os 4 imports do Ollama foram removidos e os 8 modelos de producao
+  conferidos inteiros (inclusive qwen2.5-coder:14b-fast). Pesos apagados: Qwen4 33 GB, Lightning 18 GB,
+  Embed-8B 7,9 GB. MANTIDOS de proposito 4,2 GB em /mnt/nvme_lexar/gguf_bateria_20261225 (Embed-1B e
+  Rerank-1B), que sao os dois itens com decisao pendente de Mateus. Disco: 365 GB no inicio, 361 GB ao final.
+- config/papeis.json NAO foi alterado. As decisoes de papel sao de Mateus.
