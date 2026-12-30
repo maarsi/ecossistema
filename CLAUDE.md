@@ -6737,3 +6737,13 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
   automatica sem necessidade, que assim ficou provada em caso real.
 - Windows: Python 3.12.10 reinstalado (a remocao dele derrubou 9 servidores MCP). NAO desinstalar: C:\TransportMCP, D:\TransportMCP
   e venvs\visum dependem dele. Atualizacoes do Windows aguardam o fim do Microsoft Safety Scanner.
+
+## 29/12/2026 (22h): limpeza de disco aprovada por Mateus
+- Liberados 220 GB na raiz (livres 662) e 66 GB no NVMe (livres 439). Manifesto: bench/manifesto_limpeza_20261229.txt.
+- Excluidos: Open WebUI, Perplexica (vane), 4 imagens NIM e o conteiner nemotron-8b; Ollama qwen3:14b, gemma4:31b e
+  qwen3:30b-a3b (sem reversao local: para voltar, ollama pull); HF Qwen2.5-Coder (4) e ColQwen2.5; env_colpali e
+  env_trtllm (listas em bench/pacotes_env_*_20261229.txt); caches do uv e do pip.
+- MANTIDOS de proposito: qwen2.5-coder:14b-fast (sem re-download), osrm, env_cuopt (bin/rotear.py), valhalla_sentido (C40).
+- Efeitos: ambiente "trtllm" do ollama_remote_server.py nao existe mais; bench/derpr/bateria.sh perde o braco colpali;
+  a descricao do servidor MCP ainda cita qwen3:14b e qwen3:30b-a3b (texto, sem efeito): corrigir na proxima troca.
+- Copia do Open WebUI (1,3 GB) em /mnt/nvme_lexar/backups_containers: apagar no fim de janeiro.

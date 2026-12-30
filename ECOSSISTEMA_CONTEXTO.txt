@@ -234,8 +234,8 @@ preferencia sobre o modelo de NUVEM.
                        acervo: documento certo entre os 5 primeiros de 20 para
                        23 em 24 perguntas, igual ao reordenador da nuvem.
 
-  Instalados sem papel titular: qwen3:14b e gemma4:31b (titulares ate 26/12,
-  guardados para reversao), qwen3:30b-a3b (reserva) e
+  Excluidos em 29/12: qwen3:14b, gemma4:31b e qwen3:30b-a3b.
+  Instalado sem papel titular:
   qwen2.5-coder:14b-fast (ATIVO NAO RECUPERAVEL: a tag saiu do registro; nunca
   remover; ha backup em DADOS_01\99 - BACKUPS\modelos).
 
@@ -408,8 +408,7 @@ Planilhas e relatorios . openpyxl, matplotlib, python-docx; Claude Docs,
 -------------------------------------------------------------------------------
 
 Servicos na Ubuntu ..... Ollama, Docker, PostgreSQL 18, Tailscale, Syncthing.
-Conteineres Docker ..... OSRM (rotas), Open WebUI (chat com os modelos locais),
-                         Perplexica (busca), changedetection (avisa quando uma
+Conteineres Docker ..... OSRM (rotas), changedetection (avisa quando uma
                          pagina muda), Portainer (administra os conteineres),
                          contagem_manual e contagem_manual_porta (C40).
                          Politica: atualizacao manual, um conteiner por vez; o

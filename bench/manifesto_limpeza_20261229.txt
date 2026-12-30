@@ -1,0 +1,45 @@
+MANIFESTO DA LIMPEZA 29/12/2026 21:53 aprovado por Mateus na conversa CONFIGURACAO ECOSSISTEMA CITATIS
+livre antes GB (raiz, nvme): [442, 374]
+IMAGEM nvcr.io/nim/meta/llama-3.1-8b-instruct:latest sha256:d2c94c1d654c3e80b8bc08cc83298d2ba4e219dff41d1092555795edb93c6545 12183970692 nvcr.io/nim/meta/llama-3.1-8b-instruct@sha256:d2c94c1d654c3e80b8bc08cc83298d2ba4e219dff41d1092555795edb93c6545
+IMAGEM nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:latest sha256:c2b2138e056dcfbd5da634477c3aa2ffcc01a672fc5946422f7a9afc8e315d3f 10046140518 nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b@sha256:c2b2138e056dcfbd5da634477c3aa2ffcc01a672fc5946422f7a9afc8e315d3f
+IMAGEM nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-vl-8b-v1:latest sha256:f4f0ef214fc448af0b9e7a9de84f8d163b21b698d2ad9e4a5d6d8afa8f03b065 10879846125 nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-vl-8b-v1@sha256:f4f0ef214fc448af0b9e7a9de84f8d163b21b698d2ad9e4a5d6d8afa8f03b065
+IMAGEM nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-8b-v1:latest sha256:dce1749228efb965aefb34f1ef30e929f04115ab9eee338c4f0498e768ad311a 9637427557 nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-8b-v1@sha256:dce1749228efb965aefb34f1ef30e929f04115ab9eee338c4f0498e768ad311a
+IMAGEM itzcrazykns1337/vane:latest sha256:3f637c7b9521919806a1603f23b6b2e61796fafc1f54c387f26531cfeaf249a0 3913753528 itzcrazykns1337/vane@sha256:3f637c7b9521919806a1603f23b6b2e61796fafc1f54c387f26531cfeaf249a0
+OLLAMA gemma4:31b                17ba34c06c80    20 GB     3 weeks ago     
+OLLAMA qwen3:30b-a3b             ad815644918f    18 GB     2 months ago    
+OLLAMA qwen3:14b                 bdbd181c33f2    9.3 GB    2 months ago    
+PASTA /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-7B-Instruct 15G snapshot ['c03e6d358207e414f1eca0bb1891e29f1db0e242']
+PASTA /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-3B-Instruct 5.8G snapshot ['488639f1ff808d1d3d0ba301aef8c11461451ec5']
+PASTA /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-7B-Instruct-AWQ 5.2G snapshot ['8e8ed243bbe6f9a5aff549a0924562fc719b2b8a']
+PASTA /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-1.5B-Instruct 2.9G snapshot ['2e1fd397ee46e1388853d2af2c993145b0f1098a']
+PASTA /home/mateus/.cache/huggingface/hub/models--vidore--colqwen2.5-base 7.0G snapshot ['92908120384b7a2110c5beda3ab29cbdb2c08e49']
+PASTA /home/mateus/.cache/huggingface/hub/models--vidore--colqwen2.5-v0.2 4.5M snapshot ['dcbe8d9cede518bce830488364ba0e40c873645b']
+PASTA /home/mateus/env_colpali 5.1G snapshot 
+PASTA /mnt/nvme_lexar/ia_models/envs/env_trtllm 17G snapshot 
+LISTA DE PACOTES /home/mateus/ecossistema/bench/pacotes_env_colpali_20261229.txt 70
+LISTA DE PACOTES /home/mateus/ecossistema/bench/pacotes_env_trtllm_20261229.txt 187
+CACHES uv e pip
+['nemotron-8b', 'perplexica-search-engine-ai-master-vane-1', 'vane-data']
+rmi nvcr.io/nim/meta/llama-3.1-8b-instruct:latest 0 
+rmi nvcr.io/nim/nvidia/nemotron-3.5-lightning-30b-a3b:latest 0 
+rmi nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-vl-8b-v1:latest 0 
+rmi nvcr.io/nim/nvidia/llama-3.1-nemotron-nano-8b-v1:latest 0 
+rmi itzcrazykns1337/vane:latest 0 
+ollama rm gemma4:31b 0
+ollama rm qwen3:30b-a3b 0
+ollama rm qwen3:14b 0
+removida /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-7B-Instruct True
+removida /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-3B-Instruct True
+removida /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-7B-Instruct-AWQ True
+removida /home/mateus/.cache/huggingface/hub/models--Qwen--Qwen2.5-Coder-1.5B-Instruct True
+removida /home/mateus/.cache/huggingface/hub/models--vidore--colqwen2.5-base True
+removida /home/mateus/.cache/huggingface/hub/models--vidore--colqwen2.5-v0.2 True
+removida /home/mateus/env_colpali True
+removida /mnt/nvme_lexar/ia_models/envs/env_trtllm True
+uv: /bin/bash: line 1: uv: command not found
+Clearing cache at: .cache/uv
+Removed 86020 files (23.6GiB)
+pip: Files removed: 1354 (2164.6 MB)
+Directories removed: 2240
+livre depois GB: [662, 439] ganho [220, 66]
+FIM_LIMPEZA
