@@ -6747,3 +6747,11 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - Efeitos: ambiente "trtllm" do ollama_remote_server.py nao existe mais; bench/derpr/bateria.sh perde o braco colpali;
   a descricao do servidor MCP ainda cita qwen3:14b e qwen3:30b-a3b (texto, sem efeito): corrigir na proxima troca.
 - Copia do Open WebUI (1,3 GB) em /mnt/nvme_lexar/backups_containers: apagar no fim de janeiro.
+
+## 29/12/2026 (22h): limpeza de D:\95 - TEMP aprovada por Mateus
+- Apagados os 273 arquivos (1,1 GB), com sha256 conferido um a um antes de cada exclusao; busca nova voltou vazia.
+- Guardados em /mnt/nvme_lexar/arquivo_temp_windows_20261229: MANIFESTO.tsv (273 linhas) e arquivos/ (231, 14 MB).
+  MANUS_G_BACKUP (37) ja tinha copia identica em /mnt/nvme_lexar/analise_manus_20261129, que NAO deve ser apagada sem conferir.
+- Nao copiados: mateus.txt (12 chaves antigas) e __pycache__.
+- Os .bat de mcp/windows (saude_windows, syncthing_inicio_automatico) esperam o .ps1 em D:\95 - TEMP: recopiar do
+  repositorio antes de usar.
