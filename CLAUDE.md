@@ -6721,7 +6721,7 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - Chaves apagadas em 27/12 e refeitas em 29/12 (digitais sha256, 12 hex): TomTom b4051cab7846, HERE b641ed74b6f4,
   NVIDIA/NGC b5329ca0d235, Maritaca f38fbe39a36c, Gemini b4929ac73a3f, DeepSeek 589bc9721fd8, Moonshot ff2affb1beb6,
   Perplexity dfd4c4e8e360 (so no Windows), Manus 108df18dfa8d, Google Maps 8379fe55bb4d (projeto CONSULTORIA, restrita a
-  Geocoding, Places New e Routes), Mapillary b4b3731ac368. HF_TOKEN NAO refeito, por decisao: nada em bin/ e bench/ o usa.
+  Geocoding, Places New e Routes), Mapillary b4b3731ac368. HF_TOKEN NAO refeito (sugestao do Claude, sem resposta de Mateus): nada em bin/ e bench/ o usa.
 - Google Cloud: citatis = CONSULTORIA; rcolne-mateus = BACKUP (rclone); gen-lang-client-0864014404 = CITATIS IA;
   tpc-rms-bahia encerrado (recuperavel ate 28/01/2027); citatis-general aguarda conferencia do Google Earth em 04/01.
 - Backups: token do rclone foi revogado (provavel efeito da troca de senha de 27/12) e o restic falhou SAINDO COMO SUCESSO.
