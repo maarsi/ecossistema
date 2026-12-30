@@ -6716,3 +6716,24 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - qwen3:14b e gemma4:31b continuam instalados para reversao; copia em config/papeis.json.antes_adendo03_20261226.
 - Mateus: qwen4:35b-a3b fica removido; qwen3-coder:30b NAO sera medido agora.
 - Placa 0 chegou a 80 C sob carga com 150 W (que ja e o minimo dela): o remedio que sobra e o fluxo de ar do gabinete.
+
+## 29/12/2026: atualizacao do Ubuntu, conteineres, chaves e backups (conversa CONFIGURACAO ECOSSISTEMA CITATIS)
+- Chaves apagadas em 27/12 e refeitas em 29/12 (digitais sha256, 12 hex): TomTom b4051cab7846, HERE b641ed74b6f4,
+  NVIDIA/NGC b5329ca0d235, Maritaca f38fbe39a36c, Gemini b4929ac73a3f, DeepSeek 589bc9721fd8, Moonshot ff2affb1beb6,
+  Perplexity dfd4c4e8e360 (so no Windows), Manus 108df18dfa8d, Google Maps 8379fe55bb4d (projeto CONSULTORIA, restrita a
+  Geocoding, Places New e Routes), Mapillary b4b3731ac368. HF_TOKEN NAO refeito, por decisao: nada em bin/ e bench/ o usa.
+- Google Cloud: citatis = CONSULTORIA; rcolne-mateus = BACKUP (rclone); gen-lang-client-0864014404 = CITATIS IA;
+  tpc-rms-bahia encerrado (recuperavel ate 28/01/2027); citatis-general aguarda conferencia do Google Earth em 04/01.
+- Backups: token do rclone foi revogado (provavel efeito da troca de senha de 27/12) e o restic falhou SAINDO COMO SUCESSO.
+  Corrigido em ~/.local/bin/restic-backup.sh (exit 1 na falha; copia .bak_20261229). Restic refeito 17h04, 441.520 arquivos.
+  ~/scripts/backup_proton.sh tolera so os 2 atalhos de bench/derpr/cuda128 (copia .bak_20261229). Proton refeito 18h21.
+- apt full-upgrade: 66 pacotes, kernel 7.0.0-56, NVIDIA 595.112.13. Snapshot Timeshift 2026-12-29_17-25-45. Conferido apos
+  reinicio: 2 GPUs, torch 2.14 cu130, Ollama 0.40.25, servicos sem falha, pagina da contagem local e publica.
+- Ollama 0.40.26 NAO aplicado de proposito: nada util nas notas, e a linha de base dos modelos foi medida na 0.40.25.
+- Conteineres com versao FIXADA por bin/atualizar_container.sh (novo; copia dos dados, volta automatica): changedetection
+  0.71.5, portainer 2.45.6, open-webui v0.14.3. Antigos parados com sufixo _antes_20261229: apagar depois de alguns dias.
+  Copias em /mnt/nvme_lexar/backups_containers.
+- LICAO: em bash, `A && { ...; [ x ] && break; } || ok=0` zera o contador a cada acerto; usar if/else. O erro acionou a volta
+  automatica sem necessidade, que assim ficou provada em caso real.
+- Windows: Python 3.12.10 reinstalado (a remocao dele derrubou 9 servidores MCP). NAO desinstalar: C:\TransportMCP, D:\TransportMCP
+  e venvs\visum dependem dele. Atualizacoes do Windows aguardam o fim do Microsoft Safety Scanner.
