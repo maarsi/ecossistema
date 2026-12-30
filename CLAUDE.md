@@ -6755,3 +6755,12 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - Nao copiados: mateus.txt (12 chaves antigas) e __pycache__.
 - Os .bat de mcp/windows (saude_windows, syncthing_inicio_automatico) esperam o .ps1 em D:\95 - TEMP: recopiar do
   repositorio antes de usar.
+
+## 30/12/2026: seguranca do Windows e arquivo corrompido do Sistema Rio
+- Safety Scanner: nenhum arquivo infectado; so removeu o valor DisableAntiSpyware (origem nao provada). Contas msn_/mso_
+  zrwots5snk53su4z = "Managed by Manus Windows sandbox" (14/12). IP 54.232.189.113 no Windows = adaptador "Topaz Loopback",
+  redirecionado para 127.0.0.1:30900 (Warsaw, modulo de banco). Logons de rede desde 26/12: so 100.66.93.31 e 100.89.23.85.
+- Windows 25H2 compilacao 26220.7262 (Insider Dev), sem correcao desde 18/11/2025.
+- NAO APAGAR C:\Users\mateu\^ : bilhetagem JAE (dado sigiloso). 25 dos 26 CSV identicos (sha256) aos de Sistema Rio 10.1.
+  viagens_discretas_outubro_002.csv do PROJETO esta CORROMPIDO: mesmo tamanho, 944.641.162 bytes nulos do byte ~541 mi ao
+  fim, 1.811.108 linhas de 5.000.001. A copia integra conhecida e a de C:\Users\mateu\^ .
