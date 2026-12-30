@@ -6764,3 +6764,6 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - NAO APAGAR C:\Users\mateu\^ : bilhetagem JAE (dado sigiloso). 25 dos 26 CSV identicos (sha256) aos de Sistema Rio 10.1.
   viagens_discretas_outubro_002.csv do PROJETO esta CORROMPIDO: mesmo tamanho, 944.641.162 bytes nulos do byte ~541 mi ao
   fim, 1.811.108 linhas de 5.000.001. A copia integra conhecida e a de C:\Users\mateu\^ .
+- 30/12 17h (autorizado por Mateus): 002 do projeto trocado pela copia integra (sha256 b63f9a9f6278, 5.000.001 linhas, conferido pela Ubuntu);
+  o defeituoso ficou ao lado como *.csv.CORROMPIDO_20261230. Pasta C:\Users\mateu\^ esvaziada (30,7 GB; 26 arquivos com copia conferida).
+  Mateus decidiu atualizar o Windows ANTES de novo backup do Veeam.
