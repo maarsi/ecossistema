@@ -6767,3 +6767,16 @@ Relatorio: bench/resultados/20261225_adendo03.md. Instrumentos e medicoes cruas 
 - 30/12 17h (autorizado por Mateus): 002 do projeto trocado pela copia integra (sha256 b63f9a9f6278, 5.000.001 linhas, conferido pela Ubuntu);
   o defeituoso ficou ao lado como *.csv.CORROMPIDO_20261230. Pasta C:\Users\mateu\^ esvaziada (30,7 GB; 26 arquivos com copia conferida).
   Mateus decidiu atualizar o Windows ANTES de novo backup do Veeam.
+
+## 30/12/2026 (noite): Windows 26H2, BIOS e bilhetagem do Sistema Rio
+Registrado em 31/12 a partir do relato de Mateus na abertura da conversa nova; a conferencia por medicao vem em seguida.
+- Windows do DUEBENDORF passou da versao de testes (25H2, 26220.7262) para a oficial 26H2, 26300.9457, mantendo arquivos e
+  programas. ISO conferida por SHA-256 antes do uso.
+- BIOS do XPS 8930 (1.1.31): Legacy Option ROMs desligado; TPM 2.0 ativo. Secure Boot continua DESLIGADO.
+- Pendrive de recuperacao do Veeam criado. NAO CONFIRMADO se ele inicia pelo F12: ate o teste, nao contar com ele.
+- Os 47 CSV da bilhetagem do Sistema Rio foram examinados: nenhum outro corrompido, so o 002 antigo, ja trocado.
+- NAO APAGAR: C:\Windows.old (volta a versao anterior), C:\ccdata (Maptitude), /mnt/nvme_lexar/analise_manus_20261129.
+- PENDENTE: chave antiga da TomTom ainda ACEITA em 29/12, excluir no painel; saber se alguma analise do Sistema Rio usou o
+  viagens_discretas_outubro_002.csv depois de 10/06/2026; 04/01/2027 conferir o plano do Google Earth e decidir o projeto
+  CITATIS GENERAL; fim de janeiro apagar as copias antigas de Open WebUI, ChangeDetection e Portainer; D:\TransportMCP tem
+  dois arquivos de configuracao com chaves mortas, aguardando decisao de Mateus.
