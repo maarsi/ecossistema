@@ -6780,3 +6780,16 @@ Registrado em 31/12 a partir do relato de Mateus na abertura da conversa nova; a
   viagens_discretas_outubro_002.csv depois de 10/06/2026; 04/01/2027 conferir o plano do Google Earth e decidir o projeto
   CITATIS GENERAL; fim de janeiro apagar as copias antigas de Open WebUI, ChangeDetection e Portainer; D:\TransportMCP tem
   dois arquivos de configuracao com chaves mortas, aguardando decisao de Mateus.
+
+## 31/12/2026 (00h10): conferencia do Windows depois da 26H2 (medida, conferir_windows.ps1)
+- CONFIRMADO: 26H2 26300.9457 ativado; Norton 360 ligado e atualizado; C:, D:, G: e H: integros; Ubuntu le e grava no D:; Tailscale
+  direto; Syncthing 100% nas duas pastas; os 10 servidores MCP responderam a chamada real; Ollama do Windows 0.40.26 responde;
+  WinRE agora ATIVO, com particao propria de 942 MB; nenhum programa instalado sumiu; componentes do Windows sem corrupcao
+  (antes estavam "repairable"); Windows.old e C:\ccdata presentes. Secure Boot desligado, TPM pronto.
+- Veeam: servico ativo e despertador armado para 31/12 04h00. O backup em si NAO esta provado ate rodar.
+- INSIDER: a saida NAO se completou. O Windows e o oficial, mas o registro ainda diz canal Dev (EnablePreviewBuilds=1,
+  IsBuildFlightingEnabled=0, os mesmos BranchName e valor de antes da troca). Resolver ANTES do Windows Update.
+- Volta a versao anterior: prazo de 10 dias (dism /Get-OSUninstallWindow).
+- Menores: tarefa agendada "Syncthing" falha (0x80070002, sem caminho do programa), sem efeito porque o atalho de inicio o abre;
+  xTendUtilityService parado (1067); 2 adaptadores Fortinet e 1 interface da MX Brio com erro de driver.
+- MCP: DataJud 401 (chave publica do CNJ mudou), BDJur 403, kimi-k2.6 recusa a temperatura enviada pelo servidor.
